@@ -385,6 +385,86 @@ paths:
                     context: {replenishment_id: 55001, inbound_appointment_id: 777}
         '500': {$ref: '#/components/responses/InternalServerError'}
 
+  /replenishments/{replenishment_id}/cancel:
+    post:
+      tags: [Replenishments]
+      operationId: cancelReplenishment
+      summary: Cancel a replenishment
+      description: |
+        Cancels a replenishment of one of your stores before the warehouse starts receiving it. Use it
+        when a shipment you announced will not arrive.
+
+        - The replenishment can be canceled while its status is `WITHOUT_SCHEDULING`, `PENDING`,
+          `REQUESTED`, `IN_TRANSIT` or `RECEIVED`. Once receiving has started (`PROCESSING`,
+          `IN_PUTAWAY`, `COMPLETED`), or when it is already `CANCELED`, the response is `422` with code
+          `REPLENISHMENT_NOT_CANCELABLE` and the current status in `context.status`. Retrying a cancel
+          that already succeeded returns this same error with `status: CANCELED`.
+        - A booked receiving appointment is released.
+        - Sell-ahead replenishment: its sell-ahead units are removed from your available stock. If orders
+          already reserved some of those units, nothing is changed and the response is `422` with code
+          `REPLENISHMENT_HAS_RESERVED_PRESALE_STOCK` and the number of reserved units in
+          `context.reserved_units`.
+        - Brazil: when Cubbo issued the NF-e of entry for the replenishment, that NF-e is canceled with
+          it. If the tax authority refuses the cancellation (for example, because the NF-e cancellation
+          deadline has passed), the replenishment is not canceled and the response is `422` with code
+          `INVOICE_CANCEL_REJECTED`. If the invoicing provider cannot be reached, the response is `500`
+          and you can retry.
+        - Any other rule that stops the cancel returns `422` with its own `code`, or
+          `REPLENISHMENT_CANCEL_FAILED` when it has none. The replenishment is left unchanged.
+        - A replenishment that does not exist and one from a store your token cannot access both return
+          `404` with code `REPLENISHMENT_NOT_FOUND`.
+        - A token whose API key is not allowed to modify replenishments returns `401`.
+        - On success Cubbo sends the `replenishmentStatus` webhook with status `CANCELED`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: replenishment_id
+          in: path
+          required: true
+          description: Cubbo id of the replenishment.
+          schema: {type: integer}
+          example: 55001
+      responses:
+        '200':
+          description: The replenishment was canceled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReplenishmentCancelResponse'}
+              example:
+                replenishment_id: 55001
+                status: CANCELED
+                message: Replenishment successfully canceled
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The replenishment does not exist or belongs to a store your token cannot access.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: "replenishment 55001 not found", code: REPLENISHMENT_NOT_FOUND}
+        '422':
+          description: The replenishment cannot be canceled. Nothing was changed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                notCancelable:
+                  value:
+                    error: "replenishment id 55001 with status PROCESSING cannot be cancelled."
+                    code: REPLENISHMENT_NOT_CANCELABLE
+                    context: {status: PROCESSING}
+                reservedPresaleStock:
+                  value:
+                    error: "replenishment 55001 has presale units reserved by orders and cannot be canceled"
+                    code: REPLENISHMENT_HAS_RESERVED_PRESALE_STOCK
+                    context: {status: REQUESTED, reserved_units: 3}
+                invoiceCancelRejected:
+                  value:
+                    error: "the receipt's NF-e could not be canceled, so the receipt was not canceled"
+                    code: INVOICE_CANCEL_REJECTED
+                    context: null
+        '500': {$ref: '#/components/responses/InternalServerError'}
+
   /replenishments/{replenishment_id}/variance-report:
     get:
       tags: [Replenishments]
@@ -655,6 +735,18 @@ components:
         - `CANCELED`: the replenishment was canceled; it no longer counts for external-reference uniqueness.
       enum: [WITHOUT_SCHEDULING, PENDING, REQUESTED, IN_TRANSIT, RECEIVED, PROCESSING, IN_PUTAWAY, COMPLETED, CANCELED]
       example: REQUESTED
+
+    ReplenishmentCancelResponse:
+      type: object
+      required: [replenishment_id, status, message]
+      properties:
+        replenishment_id: {type: integer, description: Cubbo id of the canceled replenishment., example: 55001}
+        status:
+          type: string
+          enum: [CANCELED]
+          description: Status of the replenishment after the cancel.
+          example: CANCELED
+        message: {type: string, example: Replenishment successfully canceled}
 
     ReplenishmentLineProduct:
       type: object
