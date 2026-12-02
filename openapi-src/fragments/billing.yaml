@@ -76,8 +76,12 @@ paths:
 
         `concept` is the billed service, for example `PICK_AND_PACK` (picking, per item),
         `PICK_AND_PACK_PACKAGE` (packing and packaging, per box), `SHIPPING_LABEL` (shipping),
-        `SHIPPING_INSURANCE`, `PACKING_MATERIAL`, `STORAGE_BY_LOCATION`, `RETURN_ORDER`. New concepts
-        can appear; show unknown ones under a generic label.
+        `SHIPPING_INSURANCE`, `PACKING_MATERIAL`, `STORAGE_BY_LOCATION`, `RETURN_ORDER`, `WORK_ORDER`
+        (extra services such as kitting or labeling, billed per work order), `CUSTOM` (other agreed
+        charges). New concepts can appear; show unknown ones under a generic label.
+
+        Charges that do not belong to one order (storage, work orders, custom charges, minimum fee)
+        appear only here, with `order_origin: all_applicable`, never in the per-order endpoints.
       parameters:
         - $ref: "#/components/parameters/BillingStatementId"
         - $ref: "#/components/parameters/BillingStoreId"
@@ -150,7 +154,8 @@ paths:
         - `shipping`: the shipping label charge, what Cubbo charges the store. This is not the shipping
           price the buyer paid.
         - `other_charges`: every other charge of the order, one entry per concept (insurance, packing
-          material, inserts, returns, fees).
+          material, inserts, returns, fees). Extra services billed per work order (`WORK_ORDER`), storage
+          and other store-level charges are not tied to an order: find them in the concepts endpoint.
         - `total`: the sum of all of the above, before tax.
 
         A refund is a credit on a later statement than the charge it refunds: there it shows as a
