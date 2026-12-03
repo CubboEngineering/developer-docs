@@ -438,11 +438,20 @@ paths:
           `hold`, `pending`, `processing`, `picking` or `packing` (on pick-and-ship stores, only before
           the package is picked up). A `shipped` order can still be canceled while the carrier has not
           collected it (no dispatch yet and shipping status still `created`, `awaiting_collection` or
-          undefined), unless it ships on an external label.
+          undefined), unless it ships on an external label (see the external-label cancellation window
+          below).
         - Canceling an order that is already `canceled` or `interrupted` is a no-op and returns `200`.
         - Orders already on their way or returned (`returning`, `returned`, `return_arrived`,
           `reentered`, or `shipped` and dispatched) are refused with `422`. Those messages are
           returned in Spanish, exactly as shown in the examples.
+        - External-label cancellation window: by default a `shipped` order on an external label (a
+          label your channel or your store supplies) is refused with `422`. If Cubbo support has
+          enabled a cancellation window for your store, such an order is accepted with `200` until
+          its box is scanned into a dispatch manifest (romaneio), or, if your store has the longer
+          window, until the carrier picks it up. An accepted cancellation does not cancel the order:
+          it moves to `returning` and a return is opened, so the package goes back to stock when the
+          warehouse receives it. Once the box is in a dispatch manifest and your store has the
+          shorter window, the request is refused with `422` (`inDispatch` example).
         - Soft cancel: if Cubbo support has enabled "soft cancel on shipped orders" for your store, a
           cancellation request for an order past the point of cancellation is answered with `200`
           and `{"status": "accepted", "order_id": ...}` instead of `422`. The order is NOT canceled
@@ -463,8 +472,9 @@ paths:
       responses:
         '200':
           description: |
-            The order was canceled (empty object), the cancellation was accepted as a soft cancel, or
-            the request failed in a way that is reported with an `error` body.
+            The order was canceled or, inside an external-label cancellation window, moved to
+            `returning` (empty object), the cancellation was accepted as a soft cancel, or the request
+            failed in a way that is reported with an `error` body.
           content:
             application/json:
               schema:
@@ -499,6 +509,11 @@ paths:
                 externalLabel:
                   description: A shipment on an external carrier label cannot be canceled (message in Spanish).
                   value: {error: "Error al cancelar la orden: 123456, No se puede cancelar un envío con guía externa"}
+                inDispatch:
+                  description: |
+                    The store has an external-label cancellation window and the box is already in a dispatch
+                    manifest (message in Spanish).
+                  value: {error: "Error al cancelar la orden: 123456, La orden ya fue escaneada para despacho"}
         '500': {$ref: '#/components/responses/InternalServerError'}
 
   /orders/delete:
