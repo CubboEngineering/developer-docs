@@ -3921,9 +3921,7 @@ components:
           example: null
         is_b2b:
           type: boolean
-          description: >-
-            Whether the order is a B2B order. In `GET /orders` only present for stores that handle both B2B
-            and D2C.
+          description: Whether the order is a B2B order.
           example: false
         removal_destination:
           type:
@@ -8274,6 +8272,7 @@ components:
         - status
         - order_number
         - order_type
+        - is_b2b
         - updated_at
         - store_id
       properties:
@@ -8314,6 +8313,12 @@ components:
           example: ORD-0001
         order_type:
           $ref: "#/components/schemas/OrderType"
+        is_b2b:
+          type: boolean
+          description: >-
+            Whether the order is a B2B order. Sent for every store. On a store that only handles B2B, every
+            order is B2B, stock removals and donations included; use `order_type` to tell them apart.
+          example: false
         updated_at:
           type: string
           format: date-time
@@ -8512,6 +8517,7 @@ components:
         - id
         - order_number
         - order_type
+        - is_b2b
         - carrier_name
         - status
         - store_id
@@ -8529,6 +8535,12 @@ components:
           example: ORD-0001
         order_type:
           $ref: "#/components/schemas/OrderType"
+        is_b2b:
+          type: boolean
+          description: >-
+            Whether the order is a B2B order. Sent for every store. On a store that only handles B2B, every
+            order is B2B, stock removals and donations included; use `order_type` to tell them apart.
+          example: false
         carrier_name:
           type:
             - string
@@ -8726,6 +8738,7 @@ components:
         - store_id
         - order_number
         - order_type
+        - is_b2b
         - updated_at
         - tracking_urls
         - is_multi_package
@@ -8781,6 +8794,12 @@ components:
           example: ORD-0001
         order_type:
           $ref: "#/components/schemas/OrderType"
+        is_b2b:
+          type: boolean
+          description: >-
+            Whether the order is a B2B order. Sent for every store. On a store that only handles B2B, every
+            order is B2B, stock removals and donations included; use `order_type` to tell them apart.
+          example: false
         updated_at:
           type: string
           format: date-time
@@ -11453,7 +11472,7 @@ paths:
           `Field not found`. `sort` is `desc` unless you pass `asc`. Without `sort_by` the order of results is not guaranteed.
         - `include_event_history=true` adds `order_histories` to every order (status changes, tracking
           updates and incidents).
-        - `is_b2b` is only present for stores that handle both B2B and D2C orders.
+        - `is_b2b` is present for every store, including stores that handle only B2B or only D2C orders.
 
         - Each order in this list carries the subset of `Order` fields listed in the response schema
           description; the full `Order` object is returned by the create and update endpoints.
@@ -11626,8 +11645,7 @@ paths:
                       `channel_shipping_line_code`, `warehouse_timezone`, `is_first_time_buyer`,
                       `is_subscription_renewal`,
 
-                      `is_multi_package`, `is_b2b` (mixed B2B/D2C stores only), plus the associations
-                      `shipping_method`
+                      `is_multi_package`, `is_b2b`, plus the associations `shipping_method`
 
                       (`id`, `carrier_name`, `shipping_name`, `is_cod`), `order_lines` (`id`, `name`, `sku`,
                       `quantity`,
@@ -17829,6 +17847,7 @@ webhooks:
                   status: picking
                   order_number: ORD-0001
                   order_type: SALE
+                  is_b2b: false
                   updated_at: "2026-10-12T15:04:05Z"
                   store_id: 1234
                   products:
@@ -17849,6 +17868,7 @@ webhooks:
                   status: pending
                   order_number: ORD-0001-EXCHANGE
                   order_type: SALE
+                  is_b2b: false
                   updated_at: "2026-10-12T15:04:05Z"
                   store_id: 1234
                   created_by_return:
@@ -17911,6 +17931,7 @@ webhooks:
               id: 987654
               order_number: ORD-0001
               order_type: SALE
+              is_b2b: false
               carrier_name: Estafeta
               first_name: Ana
               last_name: Example
@@ -17986,6 +18007,7 @@ webhooks:
                   zip_code: "06600"
                   order_number: ORD-0001
                   order_type: SALE
+                  is_b2b: false
                   updated_at: "2026-10-14T18:32:10Z"
                   estimated_time_arrival: "2026-10-14T23:59:59Z"
                   incident_description: null
@@ -18019,6 +18041,7 @@ webhooks:
                   zip_code: "06600"
                   order_number: ORD-0001
                   order_type: SALE
+                  is_b2b: false
                   updated_at: "2026-10-13T11:05:00Z"
                   estimated_time_arrival: "2026-10-14T23:59:59Z"
                   incident_description: not_at_home

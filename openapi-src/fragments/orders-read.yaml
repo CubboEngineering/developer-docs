@@ -22,7 +22,7 @@ paths:
           `Field not found`. `sort` is `desc` unless you pass `asc`. Without `sort_by` the order of results is not guaranteed.
         - `include_event_history=true` adds `order_histories` to every order (status changes, tracking
           updates and incidents).
-        - `is_b2b` is only present for stores that handle both B2B and D2C orders.
+        - `is_b2b` is present for every store, including stores that handle only B2B or only D2C orders.
         - Each order in this list carries the subset of `Order` fields listed in the response schema
           description; the full `Order` object is returned by the create and update endpoints.
       security:
@@ -143,7 +143,7 @@ paths:
                       `billing`, `delivery_tracking`, `return_shipping_labels`, `estimated_time_arrival`, `delivered_at`,
                       `updated_at`, `is_click_and_collect`, `click_and_collect_metadata`, `latest_estimated_time_arrival_range`,
                       `channel_shipping_line_code`, `warehouse_timezone`, `is_first_time_buyer`, `is_subscription_renewal`,
-                      `is_multi_package`, `is_b2b` (mixed B2B/D2C stores only), plus the associations `shipping_method`
+                      `is_multi_package`, `is_b2b`, plus the associations `shipping_method`
                       (`id`, `carrier_name`, `shipping_name`, `is_cod`), `order_lines` (`id`, `name`, `sku`, `quantity`,
                       `generated`, `price_per_item`, `product`, `stock_units`), `invoices`, `store` (`id`, `name`),
                       `channel_integration` (`id`, `channel_type_name`), `return`, `created_by_return` and, when
@@ -1403,7 +1403,7 @@ components:
         extra_fees_price: {type: [string, 'null'], description: "Extra fees as a decimal string.", example: '0.0'}
         is_pick_and_ship: {type: boolean, description: "Whether the order is a pick-and-ship order (you pick it up at the warehouse).", example: false}
         pick_n_ship_status: {type: [string, 'null'], description: "Pick-and-ship status.", enum: [awaiting_pick_up, picked_up, in_warehouse, null], example: null}
-        is_b2b: {type: boolean, description: "Whether the order is a B2B order. In `GET /orders` only present for stores that handle both B2B and D2C.", example: false}
+        is_b2b: {type: boolean, description: "Whether the order is a B2B order.", example: false}
         removal_destination: {type: [string, 'null'], enum: [RETURN_TO_BRAND, DISPOSAL, null], description: "Where the goods of a `REMOVE_EXPIRED_STOCK` order go. `null` on every other order and on expired removals created before the field existed.", example: null}
         is_first_time_buyer: {type: boolean, description: "Whether this is the buyer's first order in the store.", example: true}
         is_subscription_renewal: {type: boolean, description: "Whether the order is a subscription renewal.", example: false}

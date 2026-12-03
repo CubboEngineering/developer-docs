@@ -44,6 +44,7 @@ webhooks:
                   status: picking
                   order_number: "ORD-0001"
                   order_type: SALE
+                  is_b2b: false
                   updated_at: "2026-10-12T15:04:05Z"
                   store_id: 1234
                   products:
@@ -63,6 +64,7 @@ webhooks:
                   status: pending
                   order_number: "ORD-0001-EXCHANGE"
                   order_type: SALE
+                  is_b2b: false
                   updated_at: "2026-10-12T15:04:05Z"
                   store_id: 1234
                   created_by_return:
@@ -125,6 +127,7 @@ webhooks:
               id: 987654
               order_number: "ORD-0001"
               order_type: SALE
+              is_b2b: false
               carrier_name: "Estafeta"
               first_name: "Ana"
               last_name: "Example"
@@ -198,6 +201,7 @@ webhooks:
                   zip_code: "06600"
                   order_number: "ORD-0001"
                   order_type: SALE
+                  is_b2b: false
                   updated_at: "2026-10-14T18:32:10Z"
                   estimated_time_arrival: "2026-10-14T23:59:59Z"
                   incident_description: null
@@ -230,6 +234,7 @@ webhooks:
                   zip_code: "06600"
                   order_number: "ORD-0001"
                   order_type: SALE
+                  is_b2b: false
                   updated_at: "2026-10-13T11:05:00Z"
                   estimated_time_arrival: "2026-10-14T23:59:59Z"
                   incident_description: not_at_home
@@ -818,7 +823,7 @@ components:
     OrderUpdatedEvent:
       type: object
       description: Payload of the `orderUpdated` event.
-      required: [id, status, order_number, order_type, updated_at, store_id]
+      required: [id, status, order_number, order_type, is_b2b, updated_at, store_id]
       properties:
         id:
           type: integer
@@ -857,6 +862,12 @@ components:
           example: "ORD-0001"
         order_type:
           $ref: '#/components/schemas/OrderType'
+        is_b2b:
+          type: boolean
+          description: >-
+            Whether the order is a B2B order. Sent for every store. On a store that only handles B2B,
+            every order is B2B, stock removals and donations included; use `order_type` to tell them apart.
+          example: false
         updated_at:
           type: string
           format: date-time
@@ -1019,7 +1030,7 @@ components:
     OrderFulfilledEvent:
       type: object
       description: Payload of the `orderFulfilled` event.
-      required: [id, order_number, order_type, carrier_name, status, store_id, tracking_urls, tracking_number, updated_at]
+      required: [id, order_number, order_type, is_b2b, carrier_name, status, store_id, tracking_urls, tracking_number, updated_at]
       properties:
         id:
           type: integer
@@ -1031,6 +1042,12 @@ components:
           example: "ORD-0001"
         order_type:
           $ref: '#/components/schemas/OrderType'
+        is_b2b:
+          type: boolean
+          description: >-
+            Whether the order is a B2B order. Sent for every store. On a store that only handles B2B,
+            every order is B2B, stock removals and donations included; use `order_type` to tell them apart.
+          example: false
         carrier_name:
           type: [string, 'null']
           description: Carrier that will deliver the order.
@@ -1192,7 +1209,7 @@ components:
     ShippingUpdatedEvent:
       type: object
       description: Payload of the `shippingUpdated` event.
-      required: [status, store_id, order_number, order_type, updated_at, tracking_urls, is_multi_package, packages]
+      required: [status, store_id, order_number, order_type, is_b2b, updated_at, tracking_urls, is_multi_package, packages]
       properties:
         status:
           type: string
@@ -1237,6 +1254,12 @@ components:
           example: "ORD-0001"
         order_type:
           $ref: '#/components/schemas/OrderType'
+        is_b2b:
+          type: boolean
+          description: >-
+            Whether the order is a B2B order. Sent for every store. On a store that only handles B2B,
+            every order is B2B, stock removals and donations included; use `order_type` to tell them apart.
+          example: false
         updated_at:
           type: string
           format: date-time
