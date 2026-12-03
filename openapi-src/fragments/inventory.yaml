@@ -14,6 +14,7 @@ paths:
         - Pass `skus[]` to restrict the page to products that carry any of the given SKUs (exact match on the SKU).
         - `units` is present only when the product has something to report: unit-code (IMEI/serial) products list every active, reserved, damaged and lost unit with its unit code; other products list only their damaged and lost units, without a unit code.
         - `lots` is present only on products that have at least one lot. Lots are listed in creation order, not by expiration date.
+        - Pass `include=lot_receipts` to add what the warehouse received of each lot (`received_quantity`, `first_received_at`, `last_received_at` and the `receipts` list), computed as in `GET /lots`. It is off by default because products with many lots make the page much larger and slower.
         - `kit_childs` lists the components of a kit (bundle) with their quantity and the component product's id, name and SKUs. It is an empty array for non-kit products.
         - The response is read from a replica, so very recent movements can lag a few seconds.
       security:
@@ -47,6 +48,12 @@ paths:
           description: Products per page. Maximum 200.
           schema: {type: integer, default: 10, maximum: 200}
           example: 50
+        - name: include
+          in: query
+          required: false
+          description: Comma-separated opt-ins. `lot_receipts` adds `received_quantity`, `first_received_at`, `last_received_at` and `receipts` to each lot. An unknown value returns 422.
+          schema: {type: string}
+          example: lot_receipts
       responses:
         '200':
           description: One page of products with their stock.
@@ -189,6 +196,7 @@ paths:
                 missingStoreId: {value: {error: "Parameter store_id is required"}}
                 perPageTooLarge: {value: {error: "Parameter per_page cannot be greater than 200"}}
                 pageNotInteger: {value: {error: "'abc' is not a valid Integer"}}
+                unknownInclude: {value: {error: "unknown include: lot_reciepts"}}
         '500': {$ref: '#/components/responses/InternalServerError'}
 
   /products:
@@ -1245,6 +1253,27 @@ components:
           description: The lot's units counted by unit status (for example `ACTIVE`, `RESERVED`, `DAMAGED`, `HOLDED`, `EXPIRED`, `SHIPPED`). Only statuses with at least one unit appear; empty object for a lot without units.
           additionalProperties: {type: integer}
           example: {ACTIVE: 120, RESERVED: 30, DAMAGED: 2}
+        received_quantity:
+          type: integer
+          description: |
+            Present only when the request sends `include=lot_receipts`. Units of this lot that physically
+            arrived at the warehouse, summed over its completed receipts, as in `GET /lots`. Damaged units and units later shipped, expired or lost still count; units
+            declared but never received do not. 0 when the lot has no completed receipt.
+          example: 160
+        first_received_at:
+          type: [string, 'null']
+          format: date-time
+          description: Present only with `include=lot_receipts`. When the lot's first receipt was completed (UTC, ISO 8601), or null when it has none.
+          example: "2026-11-18T19:23:43Z"
+        last_received_at:
+          type: [string, 'null']
+          format: date-time
+          description: Present only with `include=lot_receipts`. When the lot's latest receipt was completed (UTC, ISO 8601), or null when it has none.
+          example: "2026-11-19T11:56:12Z"
+        receipts:
+          type: array
+          description: Present only when the request sends `include=lot_receipts`. One entry per completed receipt that brought units of this lot, oldest first; empty when there is none.
+          items: {$ref: '#/components/schemas/LotReceipt'}
       required: [unique_code, expiration_date, status, quantities]
 
     ProductKitComponent:
