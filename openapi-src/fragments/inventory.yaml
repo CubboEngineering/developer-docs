@@ -51,7 +51,7 @@ paths:
         - name: include
           in: query
           required: false
-          description: Comma-separated opt-ins. `lot_receipts` adds `received_quantity`, `first_received_at`, `last_received_at` and `receipts` to each lot. Values this endpoint does not know are ignored.
+          description: Comma-separated opt-ins. `lot_receipts` adds `received_quantity`, `first_received_at`, `last_received_at` and `receipts` to each lot. An unknown value returns 422.
           schema: {type: string}
           example: lot_receipts
       responses:
@@ -196,6 +196,7 @@ paths:
                 missingStoreId: {value: {error: "Parameter store_id is required"}}
                 perPageTooLarge: {value: {error: "Parameter per_page cannot be greater than 200"}}
                 pageNotInteger: {value: {error: "'abc' is not a valid Integer"}}
+                unknownInclude: {value: {error: "unknown include: lot_reciepts"}}
         '500': {$ref: '#/components/responses/InternalServerError'}
 
   /products:
