@@ -35,6 +35,8 @@ tags:
     description: Returns and exchanges.
   - name: Stores
     description: Store provisioning and settings.
+  - name: Billing
+    description: Billing statements and what Cubbo charged a store, per concept and per order.
   - name: Shipping methods
     description: Available shipping methods, coverage and quotes.
   - name: Click and collect
@@ -125,6 +127,249 @@ components:
         total_count:
           type: integer
           example: 312
+    BillingAmount:
+      type: string
+      description: |
+        A decimal amount in the statement's currency, as a string, exact as billed (up to six
+        decimals). Credits are negative. Round to two decimals for display.
+      example: "30.44"
+    BillingStatement:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 14173
+        status:
+          type: string
+          description: "`GENERATED`, `FILES_READY`, `NOTIFIED`, `NOT_NOTIFIED` or `BILLED`."
+          example: NOTIFIED
+        cutoff_at:
+          type: string
+          format: date-time
+          description: End of the billing period.
+        pay_before:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: Payment due date.
+        currency:
+          type:
+            - string
+            - "null"
+          example: BRL
+        total_without_tax:
+          $ref: "#/components/schemas/BillingAmount"
+        total_credit:
+          $ref: "#/components/schemas/BillingAmount"
+        total_tax:
+          $ref: "#/components/schemas/BillingAmount"
+        total:
+          $ref: "#/components/schemas/BillingAmount"
+    BillingStatementList:
+      type: object
+      properties:
+        store_id:
+          type: integer
+        current_period_id:
+          type: string
+          enum:
+            - current
+        statements:
+          type: array
+          items:
+            $ref: "#/components/schemas/BillingStatement"
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+    BillingStatementIdValue:
+      description: The statement id, or `current` for the open period.
+      oneOf:
+        - type: integer
+        - type: string
+          enum:
+            - current
+    BillingConcept:
+      type: object
+      properties:
+        concept:
+          type: string
+          description: The billed service.
+          example: PICK_AND_PACK
+        order_origin:
+          type: string
+          enum:
+            - d2c
+            - marketplace
+            - rem
+            - all_applicable
+          description: |
+            `d2c` direct-to-consumer orders, `marketplace` marketplace orders, `rem` removal orders,
+            `all_applicable` services that do not depend on an order's origin (storage, for example).
+        is_credit:
+          type: boolean
+        is_return_by_carrier:
+          type: boolean
+        return_type:
+          type:
+            - string
+            - "null"
+          enum:
+            - RETURNED_BY_CARRIER
+            - SIMPLE_RETURN
+            - null
+        amount:
+          $ref: "#/components/schemas/BillingAmount"
+    BillingStatementConcepts:
+      type: object
+      properties:
+        store_id:
+          type: integer
+        statement_id:
+          $ref: "#/components/schemas/BillingStatementIdValue"
+        currency:
+          type:
+            - string
+            - "null"
+          example: BRL
+        shipped_orders_quantity:
+          type: integer
+        picked_orders_quantity:
+          type: integer
+        totals:
+          type: object
+          properties:
+            total_charges:
+              $ref: "#/components/schemas/BillingAmount"
+            total_credit:
+              $ref: "#/components/schemas/BillingAmount"
+            total_without_tax:
+              $ref: "#/components/schemas/BillingAmount"
+            total_tax:
+              type:
+                - string
+                - "null"
+              description: >-
+                Tax on Cubbo's services. `null` for the open period of a store in a country Cubbo does not
+                compute it for yet.
+            total:
+              type:
+                - string
+                - "null"
+              description: Total with tax; `null` when `total_tax` is.
+        concepts:
+          type: array
+          items:
+            $ref: "#/components/schemas/BillingConcept"
+    BillingCharge:
+      type: object
+      properties:
+        quantity:
+          type: number
+        amount:
+          $ref: "#/components/schemas/BillingAmount"
+    BillingOrderCharges:
+      type: object
+      properties:
+        order_id:
+          type: integer
+        order_number:
+          type: string
+        channel_order_id:
+          type:
+            - string
+            - "null"
+        statement_id:
+          $ref: "#/components/schemas/BillingStatementIdValue"
+        picking:
+          allOf:
+            - $ref: "#/components/schemas/BillingCharge"
+          description: Picking, per item.
+        packaging:
+          type: object
+          description: Packing and packaging, per box.
+          properties:
+            quantity:
+              type: integer
+              description: Boxes charged.
+            amount:
+              $ref: "#/components/schemas/BillingAmount"
+            packages:
+              type: array
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                    example: CX01
+                  package_type:
+                    type: string
+                    example: cubbo_box
+                  volumetric_weight:
+                    type:
+                      - number
+                      - "null"
+                    example: 0.42
+                  quantity:
+                    type: integer
+                    example: 1
+        shipping:
+          type: object
+          description: Shipping label charge (not the buyer's shipping price).
+          properties:
+            amount:
+              $ref: "#/components/schemas/BillingAmount"
+        other_charges:
+          type: array
+          items:
+            type: object
+            properties:
+              concept:
+                type: string
+                example: SHIPPING_INSURANCE
+              quantity:
+                type: number
+              amount:
+                $ref: "#/components/schemas/BillingAmount"
+        total:
+          $ref: "#/components/schemas/BillingAmount"
+    BillingStatementOrders:
+      type: object
+      properties:
+        store_id:
+          type: integer
+        statement_id:
+          $ref: "#/components/schemas/BillingStatementIdValue"
+        currency:
+          type:
+            - string
+            - "null"
+          example: BRL
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/BillingOrderCharges"
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+    BillingOrderChargesByStatement:
+      type: object
+      properties:
+        store_id:
+          type: integer
+        order_id:
+          type: integer
+        charges:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/BillingOrderCharges"
+              - type: object
+                properties:
+                  currency:
+                    type:
+                      - string
+                      - "null"
+                    example: BRL
+                    description: The currency of this entry's statement.
     InventoryResponse:
       type: object
       description: One page of the store catalog with stock.
@@ -9552,6 +9797,50 @@ components:
             $ref: "#/components/schemas/Error"
           example:
             error: "unexpected error, timestamp: 1760000000"
+    BillingReadNotGranted:
+      description: The credential has no billing read access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: forbidden
+            code: BILLING_READ_NOT_GRANTED
+    BillingStoreNotFound:
+      description: The store does not exist or is not one of your credential's stores.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: store_not_found
+            code: STORE_NOT_FOUND
+    BillingStatementNotFound:
+      description: >-
+        The store is not one of your credential's stores, or the statement is not one of the store's
+        statements.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            storeNotFound:
+              value:
+                error: store_not_found
+                code: STORE_NOT_FOUND
+            statementNotFound:
+              value:
+                error: statement_not_found
+                code: STATEMENT_NOT_FOUND
+    BillingInvalidParameter:
+      description: A parameter is missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Parameter store_id is required
+            code: INVALID_PARAMETER
     DuplicateRequestInFlight:
       description: >-
         Another request for the same order number is still being processed (or a previous one was interrupted;
@@ -9574,6 +9863,45 @@ components:
             transaction_id: c0ffee00-0000-4000-8000-000000000001
             transaction_key: api_create_orders:1234:ORD-0001
   parameters:
+    BillingStoreId:
+      name: store_id
+      in: query
+      required: true
+      description: The store whose billing you read. It must belong to your credential's account.
+      schema:
+        type: integer
+        example: 31153
+    BillingStatementId:
+      name: statement_id
+      in: path
+      required: true
+      description: A statement `id` from `GET /billing-statements`, or `current` for the open period.
+      schema:
+        oneOf:
+          - type: integer
+            example: 14173
+          - type: string
+            enum:
+              - current
+    BillingPage:
+      name: page
+      in: query
+      required: false
+      description: Page number, from 1.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    BillingPerPage:
+      name: per_page
+      in: query
+      required: false
+      description: Results per page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
     WebhookEventHeader:
       name: X-Webhook-Event
       in: header
@@ -9759,6 +10087,244 @@ paths:
         "500":
           $ref: "#/components/responses/InternalServerError"
       security: []
+  /billing-statements:
+    get:
+      tags:
+        - Billing
+      operationId: listBillingStatements
+      security:
+        - bearerAuth: []
+      summary: List billing statements
+      description: |
+        Lists a store's billing statements, newest cutoff first. Each statement closes one billing
+        period (usually a month) at `cutoff_at`; these are the periods the Cubbo app's billing screen
+        offers. Charges not yet closed into a statement belong to the open period, which the other
+        billing endpoints address as statement `current` (`current_period_id`).
+
+        Requires a credential with billing read access. Ask Cubbo for one: a regular integration
+        credential answers `403` with code `BILLING_READ_NOT_GRANTED`.
+      parameters:
+        - $ref: "#/components/parameters/BillingStoreId"
+        - $ref: "#/components/parameters/BillingPage"
+        - $ref: "#/components/parameters/BillingPerPage"
+      responses:
+        "200":
+          description: The store's statements
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingStatementList"
+              example:
+                store_id: 31153
+                current_period_id: current
+                statements:
+                  - id: 14173
+                    status: NOTIFIED
+                    cutoff_at: "2026-12-01T02:59:59Z"
+                    pay_before: "2026-12-04T02:59:59Z"
+                    currency: BRL
+                    total_without_tax: "1250.44"
+                    total_credit: "-30.0"
+                    total_tax: "0.0"
+                    total: "1250.44"
+                meta:
+                  current_page: 1
+                  next_page: null
+                  prev_page: null
+                  total_pages: 1
+                  first_page: true
+                  last_page: true
+                  per_page: 20
+                  total_count: 1
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/BillingReadNotGranted"
+        "404":
+          $ref: "#/components/responses/BillingStoreNotFound"
+        "422":
+          $ref: "#/components/responses/BillingInvalidParameter"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /billing-statements/{statement_id}/concepts:
+    get:
+      tags:
+        - Billing
+      operationId: getBillingStatementConcepts
+      security:
+        - bearerAuth: []
+      summary: Get a statement by concept
+      description: |
+        A statement added up by concept: the amount of each billed service, split by order origin,
+        with credits and return charges apart, plus the number of orders shipped and picked in the
+        period and the statement totals. This is the "Analysis by concept" tab of the Cubbo app.
+        Use it for the monthly statement of a store.
+
+        `concept` is the billed service, for example `PICK_AND_PACK` (picking, per item),
+        `PICK_AND_PACK_PACKAGE` (packing and packaging, per box), `SHIPPING_LABEL` (shipping),
+        `SHIPPING_INSURANCE`, `PACKING_MATERIAL`, `STORAGE_BY_LOCATION`, `RETURN_ORDER`, `WORK_ORDER`
+        (extra services such as kitting or labeling, billed per work order), `CUSTOM` (other agreed
+        charges). New concepts can appear; show unknown ones under a generic label.
+
+        Charges that do not belong to one order (storage, work orders, custom charges, minimum fee)
+        appear only here, with `order_origin: all_applicable`, never in the per-order endpoints.
+      parameters:
+        - $ref: "#/components/parameters/BillingStatementId"
+        - $ref: "#/components/parameters/BillingStoreId"
+      responses:
+        "200":
+          description: The statement by concept
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingStatementConcepts"
+              example:
+                store_id: 31153
+                statement_id: 14173
+                currency: BRL
+                shipped_orders_quantity: 41
+                picked_orders_quantity: 41
+                totals:
+                  total_charges: "1280.44"
+                  total_credit: "-30.0"
+                  total_without_tax: "1250.44"
+                  total_tax: "0.0"
+                  total: "1250.44"
+                concepts:
+                  - concept: PICK_AND_PACK
+                    order_origin: d2c
+                    is_credit: false
+                    is_return_by_carrier: false
+                    return_type: null
+                    amount: "246.0"
+                  - concept: PICK_AND_PACK_PACKAGE
+                    order_origin: d2c
+                    is_credit: false
+                    is_return_by_carrier: false
+                    return_type: null
+                    amount: "184.5"
+                  - concept: SHIPPING_LABEL
+                    order_origin: d2c
+                    is_credit: false
+                    is_return_by_carrier: false
+                    return_type: null
+                    amount: "817.54"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/BillingReadNotGranted"
+        "404":
+          $ref: "#/components/responses/BillingStatementNotFound"
+        "422":
+          $ref: "#/components/responses/BillingInvalidParameter"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /billing-statements/{statement_id}/orders:
+    get:
+      tags:
+        - Billing
+      operationId: listBillingStatementOrders
+      security:
+        - bearerAuth: []
+      summary: List a statement's charges per order
+      description: |
+        What the store was charged for each order on a statement, the "Order detail" tab of the
+        Cubbo app:
+
+        - `picking`: the picking charge, per item (`quantity` = items charged).
+        - `packaging`: the packing and packaging charge, one per box (`quantity` = boxes charged,
+          `packages` = which boxes, when Cubbo knows the box). Packing is priced inside this charge;
+          there is no separate packing charge.
+        - `shipping`: the shipping label charge, what Cubbo charges the store. This is not the shipping
+          price the buyer paid.
+        - `other_charges`: every other charge of the order, one entry per concept (insurance, packing
+          material, inserts, returns, fees). Extra services billed per work order (`WORK_ORDER`), storage
+          and other store-level charges are not tied to an order: find them in the concepts endpoint.
+        - `total`: the sum of all of the above, before tax.
+
+        A refund is a credit on a later statement than the charge it refunds: there it shows as a
+        negative amount, and quantities count charges only. Return-by-carrier relabel charges are not
+        counted in the order: they are billed under returns, and appear in the concepts endpoint.
+
+        This list holds the orders the Cubbo app's "Order detail" tab lists for the period. An order
+        whose only charge in a period is a return label is not listed there; its charge appears in the
+        concepts endpoint and in `GET /orders/{order_id}/billing-charges`.
+
+        Filter with `order_number` to find one order (partial match, as in the Cubbo app's search).
+      parameters:
+        - $ref: "#/components/parameters/BillingStatementId"
+        - $ref: "#/components/parameters/BillingStoreId"
+        - name: order_number
+          in: query
+          required: false
+          description: Only orders whose order number contains this text.
+          schema:
+            type: string
+            example: HP1984626167
+        - $ref: "#/components/parameters/BillingPage"
+        - $ref: "#/components/parameters/BillingPerPage"
+      responses:
+        "200":
+          description: The statement's orders and their charges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingStatementOrders"
+              example:
+                store_id: 31153
+                statement_id: 14173
+                currency: BRL
+                orders:
+                  - order_id: 22436891
+                    order_number: HP1984626167
+                    channel_order_id: HP1984626167
+                    statement_id: 14173
+                    picking:
+                      quantity: 1
+                      amount: "2.2"
+                    packaging:
+                      quantity: 1
+                      amount: "0.77"
+                      packages:
+                        - name: CX01
+                          package_type: cubbo_box
+                          volumetric_weight: 0.42
+                          quantity: 1
+                    shipping:
+                      amount: "6.64"
+                    other_charges:
+                      - concept: PACKING_MATERIAL
+                        quantity: 1
+                        amount: "0.23"
+                      - concept: SHIPPING_INSURANCE
+                        quantity: 1
+                        amount: "0.21"
+                    total: "10.05"
+                meta:
+                  current_page: 1
+                  next_page: 2
+                  prev_page: null
+                  total_pages: 3
+                  first_page: true
+                  last_page: false
+                  per_page: 20
+                  total_count: 41
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/BillingReadNotGranted"
+        "404":
+          $ref: "#/components/responses/BillingStatementNotFound"
+        "422":
+          $ref: "#/components/responses/BillingInvalidParameter"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
   /brazil/orders:
     post:
       tags:
@@ -12612,6 +13178,91 @@ paths:
                 fiscalProviderError:
                   value:
                     error: "WebmaniaError: <message from the fiscal provider>"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /orders/{order_id}/billing-charges:
+    get:
+      tags:
+        - Billing
+      operationId: getOrderBillingCharges
+      security:
+        - bearerAuth: []
+      summary: Get an order's charges
+      description: |
+        What the store was charged for one order, on every statement it was charged on, oldest first
+        and the open period (`current`) last. An order usually has one entry; a return label, a refund
+        or another charge booked in a later period adds a second one. Each entry has the same fields
+        as an order of `GET /billing-statements/{statement_id}/orders`, plus the `currency` of its
+        statement. An order not charged yet returns an empty `charges` list.
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          description: Cubbo's order id.
+          schema:
+            type: integer
+            example: 22436891
+        - $ref: "#/components/parameters/BillingStoreId"
+      responses:
+        "200":
+          description: The order's charges, per statement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingOrderChargesByStatement"
+              example:
+                store_id: 31153
+                order_id: 22436891
+                charges:
+                  - currency: BRL
+                    order_id: 22436891
+                    order_number: HP1984626167
+                    channel_order_id: HP1984626167
+                    statement_id: 14173
+                    picking:
+                      quantity: 1
+                      amount: "2.2"
+                    packaging:
+                      quantity: 1
+                      amount: "0.77"
+                      packages:
+                        - name: CX01
+                          package_type: cubbo_box
+                          volumetric_weight: 0.42
+                          quantity: 1
+                    shipping:
+                      amount: "6.64"
+                    other_charges:
+                      - concept: PACKING_MATERIAL
+                        quantity: 1
+                        amount: "0.23"
+                      - concept: SHIPPING_INSURANCE
+                        quantity: 1
+                        amount: "0.21"
+                    total: "10.05"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/BillingReadNotGranted"
+        "404":
+          description: The store is not one of your credential's stores, or the order is not one of the store's orders.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                storeNotFound:
+                  value:
+                    error: store_not_found
+                    code: STORE_NOT_FOUND
+                orderNotFound:
+                  value:
+                    error: order_not_found
+                    code: ORDER_NOT_FOUND
+        "422":
+          $ref: "#/components/responses/BillingInvalidParameter"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
   /orders/{order_id}/convert-to-click-and-collect:

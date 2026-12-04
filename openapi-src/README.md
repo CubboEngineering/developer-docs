@@ -12,6 +12,7 @@
 | `fragments/replenishments.yaml` | `/replenishments*` |
 | `fragments/returns.yaml` | `/returns*` |
 | `fragments/stores-shipping.yaml` | `/auth/token`, `/stores`, `/store*`, `/shipping-methods*`, `/shipping-labels/{id}`, click and collect, `/carrier-services/pickup-locations` |
+| `fragments/billing.yaml` | `/billing-statements*`, `/orders/{order_id}/billing-charges` |
 | `fragments/webhooks.yaml` | Outbound webhooks (`webhooks:` object) |
 
 ## Rebuild
