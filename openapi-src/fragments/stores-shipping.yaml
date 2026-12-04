@@ -470,9 +470,10 @@ paths:
         - Provider credentials are never returned.
         - `ncm_configurations_warnings` lists the store's NCM configurations that do not fit its
           fiscal setup, so invoices using them would be rejected by SEFAZ. Two cases:
-          `tax_situation_not_valid_for_<regime>` (an ICMS tax situation that is not a CSOSN on a
-          Simples Nacional store, or a CSOSN such as `102` on a Lucro Real / Lucro Presumido
-          store) and `c_benef_not_for_store_state` (a `c_benef` benefit code of another state).
+          `tax_situation_not_valid_for_simples_nacional` (an ICMS tax situation that is not a
+          CSOSN on a Simples Nacional store), `tax_situation_not_valid_for_regime_normal` (a CSOSN
+          such as `102` on a Lucro Real / Lucro Presumido store; `300`, `400` and `500` are not
+          flagged, as they are also valid origin + CST codes) and `c_benef_not_for_store_state` (a `c_benef` benefit code of another state).
           The usual cause is configurations copied in `POST /stores` from a model store of
           another regime or state. It is a warning only: the account is provisioned anyway. Fix
           the listed configurations before creating products with them. The key is absent when
@@ -2451,8 +2452,7 @@ components:
             type: string
             enum:
               - tax_situation_not_valid_for_simples_nacional
-              - tax_situation_not_valid_for_lucro_real
-              - tax_situation_not_valid_for_lucro_presumido
+              - tax_situation_not_valid_for_regime_normal
               - c_benef_not_for_store_state
             example: tax_situation_not_valid_for_simples_nacional
     DigitalCertificateRequest:
