@@ -257,7 +257,8 @@ paths:
       operationId: updateReplenishment
       summary: Update a replenishment
       description: |
-        Updates the notes and the announced lines of a replenishment that has not started receiving.
+        Updates the notes, the expected arrival date and the announced lines of a replenishment that has
+        not started receiving.
 
         - Allowed only while the status is `WITHOUT_SCHEDULING`, `PENDING` or `REQUESTED`. Once the
           shipment is in transit or at the warehouse the update is refused.
@@ -272,6 +273,14 @@ paths:
           and the new quantities need more dock capacity than reserved, Cubbo tries to extend the booked
           time slots; when they cannot fit, the update is refused with code `reschedule_required` and
           nothing is changed. Reschedule the appointment first, then retry.
+        - `expected_arrived_at` moves the date you announced for the arrival; omit it to keep the stored
+          date, which cannot be cleared. Send the time with its UTC offset (`2026-11-02T09:00:00-06:00`): a
+          date without a time is read as midnight UTC, which is the evening before in Mexico and Chile.
+          Sending the stored date again changes nothing. Only the date moves, never a receiving
+          appointment: a replenishment with a booked appointment refuses a new date with code
+          `inbound_appointment_booked` (reschedule the appointment through Cubbo instead), and one that
+          already arrived, or whose appointment is already checked in at the dock, refuses it with code
+          `already_arrived`.
         - Errors raised by business rules use the `{error, code, context}` envelope (`code` may be an
           empty string and `context` null); parameter errors use the plain `{error}` envelope.
       security:
@@ -290,6 +299,7 @@ paths:
             schema: {$ref: '#/components/schemas/ReplenishmentUpdateRequest'}
             example:
               notes: "Arrives on two pallets"
+              expected_arrived_at: "2026-11-02T09:00:00-06:00"
               products:
                 - sku: "SKU-RED-M"
                   quantity: 120
@@ -355,6 +365,7 @@ paths:
               examples:
                 missingParam: {value: {error: "Parameter quantity is required"}}
                 notFound: {value: {error: "Couldn't find Replenishment with 'id'=55001"}}
+                arrivalDateCleared: {value: {error: "Parameter expected_arrived_at cannot be blank"}}
                 brazilNotSupported:
                   value: {error: "Replenishment updates via API are not available for Brazilian warehouses", code: br_warehouse_not_supported, context: null}
                 alreadyProcessing:
@@ -383,6 +394,13 @@ paths:
                     error: "appointment 777 changed concurrently — retry the update"
                     code: reschedule_required
                     context: {replenishment_id: 55001, inbound_appointment_id: 777}
+                arrivalDateWithAppointment:
+                  value:
+                    error: "replenishment 55001 has an inbound appointment on 2026-11-02; reschedule the appointment in Cubbo to change its date"
+                    code: inbound_appointment_booked
+                    context: {appointment_date: "2026-11-02"}
+                arrivalDateAfterArrival:
+                  value: {error: "replenishment 55001 already arrived; its expected arrival date can no longer change", code: already_arrived, context: null}
         '500': {$ref: '#/components/responses/InternalServerError'}
 
   /replenishments/{replenishment_id}/variance-report:
@@ -1074,6 +1092,11 @@ components:
           type: string
           description: New notes. Omitted or empty keeps the current notes.
           example: "Arrives on two pallets"
+        expected_arrived_at:
+          type: string
+          format: date-time
+          description: New expected arrival, as an ISO 8601 date-time with its UTC offset. Omitted keeps the stored date; `null` or an empty string is refused, since the date cannot be cleared.
+          example: "2026-11-02T09:00:00-06:00"
         products:
           type: array
           description: Lines to change or add. Lines not listed are left untouched.
@@ -1089,11 +1112,11 @@ components:
           example: "replenishment 55001 is sell_ahead and cannot be updated"
         code:
           type: string
-          description: Machine-readable code, or an empty string when the error has none. Known codes include `br_warehouse_not_supported`, `reschedule_required`, `UNIT_VALUE_INVALID_FORMAT`, `UNIT_VALUE_OUT_OF_RANGE`, `UNIT_VALUE_NOT_POSITIVE`.
+          description: Machine-readable code, or an empty string when the error has none. Known codes include `br_warehouse_not_supported`, `reschedule_required`, `inbound_appointment_booked`, `already_arrived`, `UNIT_VALUE_INVALID_FORMAT`, `UNIT_VALUE_OUT_OF_RANGE`, `UNIT_VALUE_NOT_POSITIVE`.
           example: ""
         context:
           type: [object, 'null']
-          description: Extra data for the code (for `reschedule_required`, `replenishment_id` and `inbound_appointment_id`).
+          description: Extra data for the code (for `reschedule_required`, `replenishment_id` and `inbound_appointment_id`; for `inbound_appointment_booked`, the appointment's `appointment_date`).
           example: null
 
     ReplenishmentAlreadyExistsError:
