@@ -7208,7 +7208,29 @@ components:
       required:
         - copied
         - skipped
+        - source_store
       properties:
+        source_store:
+          type: object
+          description: The store the configurations were copied from, with the regime and state its values belong to
+          required:
+            - id
+            - tax_regime
+            - state
+          properties:
+            id:
+              type: integer
+              example: 1240
+            tax_regime:
+              type:
+                - string
+                - "null"
+              example: SIMPLES_NACIONAL
+            state:
+              type:
+                - string
+                - "null"
+              example: MG
         copied:
           type: array
           description: Configurations created on the new store
@@ -7411,7 +7433,7 @@ components:
           type: array
           description: >-
             Ids of the NCM configurations to copy to the new store, all from the store named by
-            `source_ncm_store_id` (or the source store). Omitted means none are copied.
+            `source_ncm_store_id` (or the source store). Omitted means none are copied. At most 500.
           items:
             type: integer
           example:
@@ -7655,41 +7677,43 @@ components:
                 store; contact Cubbo support.
               example: null
         ncm_configurations_warnings:
-          type: array
-          description: >-
-            NCM configurations that do not fit the store's tax regime or state, one entry per configuration
-            and reason. Present only when there is at least one.
-          items:
-            type: object
-            required:
-              - id
-              - ncm
-              - columns
-              - reason
-            properties:
-              id:
-                type: integer
-                description: Id of the store's NCM configuration
-                example: 31002
-              ncm:
-                type: string
-                example: "21069030"
-              columns:
-                type: array
-                description: Fields of the configuration that cause the warning
-                items:
-                  type: string
-                example:
-                  - cfop_tax_situation
-                  - cfop_tax_situation_other_state
-              reason:
-                type: string
-                enum:
-                  - tax_situation_not_valid_for_simples_nacional
-                  - tax_situation_not_valid_for_lucro_real
-                  - tax_situation_not_valid_for_lucro_presumido
-                  - c_benef_not_for_store_state
-                example: tax_situation_not_valid_for_simples_nacional
+          $ref: "#/components/schemas/NcmConfigurationWarnings"
+    NcmConfigurationWarnings:
+      type: array
+      description: >-
+        NCM configurations that do not fit the store's tax regime or state, one entry per configuration and
+        reason. Present only when there is at least one.
+      items:
+        type: object
+        required:
+          - id
+          - ncm
+          - columns
+          - reason
+        properties:
+          id:
+            type: integer
+            description: Id of the store's NCM configuration
+            example: 31002
+          ncm:
+            type: string
+            example: "21069030"
+          columns:
+            type: array
+            description: Fields of the configuration that cause the warning
+            items:
+              type: string
+            example:
+              - cfop_tax_situation
+              - cfop_tax_situation_other_state
+          reason:
+            type: string
+            enum:
+              - tax_situation_not_valid_for_simples_nacional
+              - tax_situation_not_valid_for_lucro_real
+              - tax_situation_not_valid_for_lucro_presumido
+              - c_benef_not_for_store_state
+            example: tax_situation_not_valid_for_simples_nacional
     DigitalCertificateRequest:
       type: object
       required:
@@ -17472,6 +17496,8 @@ paths:
           created with `POST /stores` may already carry `send_email` values copied from its
           source store: include `send_email` in every purpose you send, or that purpose's NF-e
           email goes back to being sent.
+        - When the request changes `tax_regime` or `state`, the response can include
+          `ncm_configurations_warnings`, as described for `POST /store/fiscal-account`. Advisory only.
         - Unknown or non-editable fields (such as `account_id` or `store_type`) are silently
           ignored.
       security:
@@ -17494,7 +17520,12 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Store"
+                allOf:
+                  - $ref: "#/components/schemas/Store"
+                  - type: object
+                    properties:
+                      ncm_configurations_warnings:
+                        $ref: "#/components/schemas/NcmConfigurationWarnings"
               example:
                 id: 4821
                 name: Partner Store SP
@@ -17693,7 +17724,8 @@ paths:
           The usual cause is configurations copied in `POST /stores` from a model store of
           another regime or state. It is a warning only: the account is provisioned anyway. Fix
           the listed configurations before creating products with them. The key is absent when
-          there is nothing to report.
+          there is nothing to report, and also when the check cannot be computed: the
+          provisioning never fails because of it.
       security:
         - bearerAuth: []
       requestBody:
@@ -17831,7 +17863,7 @@ paths:
           code: CFOPs, ICMS/IPI/PIS/COFINS situations and rates, IBS/CBS) to the new store. They
           are copied from the source store, or from `source_ncm_store_id` when you send it; that
           store must belong to the same account. Every id must be an NCM configuration of that
-          store, otherwise nothing is created. All values are copied as they are, including
+          store, otherwise nothing is created. At most 500 ids per request. All values are copied as they are, including
           `ncm_validated`. The response lists the new ids in `ncm_configurations.copied`; use them
           (or the NCM code) as `tax_code` when you create the store's products. Without
           `source_ncm_configuration_ids` no NCM configuration is copied.
@@ -17839,9 +17871,11 @@ paths:
           (for example `102`), the other regimes use CST codes (for example `00`). The new store's
           regime is only known when you call `POST /store/fiscal-account`, so keep one model store
           per regime (and state, if you use `c_benef` codes) and copy from the one that matches
-          the new store. If the copied rules do not
-          match the regime you then send, `POST /store/fiscal-account` returns
-          `ncm_configurations_warnings`.
+          the new store. `ncm_configurations.source_store` in the response gives the model
+          store's `tax_regime` and `state`, so you can check it before provisioning. If the
+          copied rules do not match the regime or state you then send,
+          `POST /store/fiscal-account` (and `PATCH /store`, when it changes `tax_regime` or
+          `state`) returns `ncm_configurations_warnings`. ICMS rates per state are not checked.
         - The whole operation is transactional: on any validation failure nothing is created.
       security:
         - bearerAuth: []
@@ -17940,6 +17974,10 @@ paths:
                       ncm: "35061090"
                       source_ncm_configuration_id: 20528
                   skipped: []
+                  source_store:
+                    id: 1240
+                    tax_regime: SIMPLES_NACIONAL
+                    state: MG
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -18011,6 +18049,9 @@ paths:
                 ncmConfigurationsNotFound:
                   value:
                     error: NCM configurations 99999 not found on store 1240
+                ncmConfigurationsTooMany:
+                  value:
+                    error: source_ncm_configuration_ids accepts at most 500 ids
         "500":
           $ref: "#/components/responses/InternalServerError"
 webhooks:
