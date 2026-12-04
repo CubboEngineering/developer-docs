@@ -13784,7 +13784,7 @@ paths:
           `estimated_time_arrival`, `delivered_at`, `updated_at`, `is_click_and_collect`,
           `click_and_collect_metadata`, `channel_shipping_line_code`, `warehouse_timezone`, `shipping_method`,
           `is_multi_package`, `delivery_tracking`, `is_first_time_buyer`, `is_subscription_renewal`,
-          `removal_destination`.
+          `removal_destination`, `is_b2b`.
         - `shipping_method` is the only association available; when requested it is returned with every
           `OrderShippingMethod` field.
         - Filters: `status` (exact values, no `processing` expansion), `order_type`, `shipping_email`
@@ -13846,6 +13846,7 @@ paths:
                 - delivery_tracking
                 - is_first_time_buyer
                 - is_subscription_renewal
+                - is_b2b
           description: Fields to include in each order. Unknown values are ignored; omit to receive all allowed fields.
           example:
             - id
