@@ -574,6 +574,163 @@ paths:
                 externalLabel: {value: {error: "Error al cancelar la orden: 123456, No se puede cancelar un envío con guía externa"}}
         '500': {$ref: '#/components/responses/InternalServerError'}
 
+  /orders/{order_id}/shipping-status:
+    post:
+      tags: [Orders]
+      operationId: reportOrderShippingStatus
+      summary: Report the shipping status of an order on your own guide
+      description: |
+        Reports a shipping event of an order that ships on your own guide: an external label you upload,
+        on a carrier Cubbo receives no tracking from. Cubbo updates the order's `shipping_status`, records
+        the event in the order history and sends the `shippingUpdated` webhook, as for any other status
+        change.
+        - Only for orders created through this API whose guide no carrier tracks for Cubbo. An order
+          created from another sales channel answers `422` `NOT_OPENAPI_ORDER`. An order on a carrier
+          that Cubbo tracks answers `422` `TRACKED_BY_CARRIER`.
+        - The order must be `shipped`. An order in a return answers `ORDER_HAS_RETURN`, and any other
+          status answers `ORDER_NOT_SHIPPED`.
+        - The status only moves forward. An order already in `shipment_delivered`, `shipment_returned` or
+          `shipment_canceled` refuses any other status with `FINAL_STATUS`; contact Cubbo support to
+          correct one. An `event_at` older than when the order shipped, or than the order's last shipping
+          event, answers `OUT_OF_ORDER`. The same instant is accepted.
+        - Sending an event again answers `200` with `result: duplicate` and records nothing, so you can
+          retry an event, or a whole list, safely. An event is the same when it has the same
+          `shipping_status` and `event_at`, even after a later event was applied. Sending the status the
+          order already has also answers `duplicate`.
+        - `event_at` is when the event happened. It becomes the time of the event in the order history
+          and, for `shipment_delivered`, the delivery time of the order.
+        - `tracking_number` is optional, at most 100 characters. When you send it and the order has a
+          guide number, it must be one of the order's guide numbers, or the request answers
+          `TRACKING_NUMBER_MISMATCH`.
+        - `comment` is stored with the event. The API and the webhooks do not return it.
+        - The body is checked before the order is looked up.
+        - Requires an API user with write access. A read-only API user answers `403`. An order outside
+          your API user's stores answers `404`, as one that does not exist.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          description: Cubbo order id.
+          schema: {type: integer}
+          example: 123456
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderShippingStatusEvent'}
+            example:
+              shipping_status: "shipment_delivered"
+              event_at: "2026-11-26T15:30:00-03:00"
+              tracking_number: "TRACK0000001"
+              comment: "Received at the front desk"
+      responses:
+        '200':
+          description: The event was applied, or the order already had that status (nothing recorded).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderShippingStatusResult'}
+              examples:
+                applied: {value: {order_id: 123456, result: "applied"}}
+                duplicate: {value: {order_id: 123456, result: "duplicate"}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403':
+          description: The API user cannot update orders (read-only).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderShippingStatusResult'}
+              example: {order_id: 123456, result: "rejected", code: "FORBIDDEN", error: "this API key cannot update order 123456"}
+        '404':
+          description: No order of your API user's stores has this id.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderShippingStatusResult'}
+              example: {order_id: 123456, result: "rejected", code: "ORDER_NOT_FOUND", error: "order 123456 not found"}
+        '422':
+          description: The event was refused. `code` says why.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/OrderShippingStatusResult'}
+                  - {$ref: '#/components/schemas/Error'}
+              examples:
+                invalidShippingStatus: {value: {order_id: 123456, result: "rejected", code: "INVALID_SHIPPING_STATUS", error: "shipping_status must be one of shipment_in_transit, shipment_out_for_delivery, shipment_with_incident, shipment_to_be_self_collected, shipment_delivered, shipment_returned, shipment_canceled"}}
+                invalidEventAt: {value: {order_id: 123456, result: "rejected", code: "INVALID_EVENT_AT", error: "event_at must be an ISO 8601 date-time with its UTC offset"}}
+                eventAtInFuture: {value: {order_id: 123456, result: "rejected", code: "EVENT_AT_IN_FUTURE", error: "event_at cannot be in the future"}}
+                invalidComment: {value: {order_id: 123456, result: "rejected", code: "INVALID_COMMENT", error: "comment takes at most 500 characters of text"}}
+                invalidTrackingNumber: {value: {order_id: 123456, result: "rejected", code: "INVALID_TRACKING_NUMBER", error: "tracking_number takes at most 100 characters of text"}}
+                orderNotShipped: {value: {order_id: 123456, result: "rejected", code: "ORDER_NOT_SHIPPED", error: "the order has not shipped yet"}}
+                orderHasReturn: {value: {order_id: 123456, result: "rejected", code: "ORDER_HAS_RETURN", error: "the order is returning or returned"}}
+                notOpenapiOrder: {value: {order_id: 123456, result: "rejected", code: "NOT_OPENAPI_ORDER", error: "the order does not belong to the Open API channel"}}
+                trackedByCarrier: {value: {order_id: 123456, result: "rejected", code: "TRACKED_BY_CARRIER", error: "the order's guide is tracked by its carrier or marketplace"}}
+                trackingNumberMismatch: {value: {order_id: 123456, result: "rejected", code: "TRACKING_NUMBER_MISMATCH", error: "tracking_number is not one of the order's guides"}}
+                finalStatus: {value: {order_id: 123456, result: "rejected", code: "FINAL_STATUS", error: "the order already has a final shipping status"}}
+                outOfOrder: {value: {order_id: 123456, result: "rejected", code: "OUT_OF_ORDER", error: "event_at is older than the order's shipment or its last shipping event"}}
+                invalidOrderIdInPath:
+                  description: The path's order id is not an integer.
+                  value: {error: "Parameter order_id is not a valid Integer", code: "INVALID_PARAMETER"}
+        '500': {$ref: '#/components/responses/InternalServerError'}
+
+  /orders/shipping-status:
+    post:
+      tags: [Orders]
+      operationId: reportOrdersShippingStatuses
+      summary: Report the shipping status of several orders
+      description: |
+        Reports up to 100 shipping events in one call, each with its own `order_id`, under the rules of
+        `POST /orders/{order_id}/shipping-status`. Each event is applied on its own, in the order you send
+        them: a refused event does not stop the others, and two events of the same order are applied one
+        after the other.
+        - The response is `200` with one result per event, in the order sent. Check the `result` of each.
+        - A list that is empty or has more than 100 events is refused whole with `422` `INVALID_EVENTS`.
+        - Three codes exist only in a list, each with `order_id: null`: `INVALID_EVENT` (an entry that is
+          not an object), `INVALID_ORDER_ID` (an `order_id` that is not an integer) and `INTERNAL_ERROR`
+          (the event could not be processed; send it again).
+        - Requires an API user with write access. An event whose order is outside your API user's
+          stores answers `ORDER_NOT_FOUND`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderShippingStatusListRequest'}
+            example:
+              events:
+                - order_id: 123456
+                  shipping_status: "shipment_in_transit"
+                  event_at: "2026-11-26T09:10:00-03:00"
+                - order_id: 123457
+                  shipping_status: "shipment_delivered"
+                  event_at: "2026-11-26T15:30:00-03:00"
+                  tracking_number: "TRACK0000002"
+                - order_id: 123458
+                  shipping_status: "shipment_in_transit"
+                  event_at: "2026-11-26T09:12:00-03:00"
+      responses:
+        '200':
+          description: One result per event, in the order sent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderShippingStatusListResponse'}
+              example:
+                results:
+                  - {order_id: 123456, result: "applied"}
+                  - {order_id: 123457, result: "duplicate"}
+                  - {order_id: 123458, result: "rejected", code: "TRACKED_BY_CARRIER", error: "the order's guide is tracked by its carrier or marketplace"}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422':
+          description: The list is missing, empty or too long. No event was applied.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                invalidEvents: {value: {error: "events takes 1 to 100 entries", code: "INVALID_EVENTS"}}
+                missingEvents: {value: {error: "Parameter events is required", code: "INVALID_PARAMETER"}}
+        '500': {$ref: '#/components/responses/InternalServerError'}
+
 components:
   schemas:
     OrderUpdateRequest:
@@ -872,3 +1029,84 @@ components:
           type: integer
           description: Cubbo id of the order whose cancellation was recorded.
           example: 123456
+    OrderShippingStatusEvent:
+      type: object
+      description: A shipping event of an order that ships on your own guide.
+      required: [shipping_status, event_at]
+      properties:
+        shipping_status:
+          type: string
+          description: |
+            The order's new shipping status. The statuses before the carrier picks the package up,
+            `shipment_collected` (set by Cubbo when the package leaves the warehouse) and
+            `shipment_partially_delivered` cannot be reported.
+          enum: [shipment_in_transit, shipment_out_for_delivery, shipment_with_incident, shipment_to_be_self_collected, shipment_delivered, shipment_returned, shipment_canceled]
+          example: "shipment_delivered"
+        event_at:
+          type: string
+          format: date-time
+          description: |
+            When the event happened, in ISO 8601 with its UTC offset (`Z` or `±hh:mm`). A date-time without
+            an offset, or a date without a time, answers `INVALID_EVENT_AT`. At most 5 minutes ahead of
+            Cubbo's clock.
+          example: "2026-11-26T15:30:00-03:00"
+        tracking_number:
+          type: string
+          maxLength: 100
+          description: Optional. The guide number of the event. When the order has guide numbers, it must be one of them.
+          example: "TRACK0000001"
+        comment:
+          type: string
+          maxLength: 500
+          description: Optional free text stored with the event. Not returned by the API or the webhooks.
+          example: "Received at the front desk"
+    OrderShippingStatusListEvent:
+      allOf:
+        - type: object
+          required: [order_id]
+          properties:
+            order_id: {type: integer, description: Cubbo order id., example: 123456}
+        - {$ref: '#/components/schemas/OrderShippingStatusEvent'}
+    OrderShippingStatusListRequest:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/OrderShippingStatusListEvent'}
+    OrderShippingStatusResult:
+      type: object
+      description: What happened to one event.
+      required: [order_id, result]
+      properties:
+        order_id:
+          type: [integer, 'null']
+          description: The event's order id. `null` for `INVALID_EVENT`, `INVALID_ORDER_ID` and `INTERNAL_ERROR`.
+          example: 123456
+        result:
+          type: string
+          description: |
+            `applied`: the order took the status. `duplicate`: the event was already received (or the
+            order already had the status), and nothing was recorded. `rejected`: the event was refused;
+            see `code`.
+          enum: [applied, duplicate, rejected]
+          example: "applied"
+        code:
+          type: string
+          description: Only when `result` is `rejected`.
+          enum: [INVALID_SHIPPING_STATUS, INVALID_EVENT_AT, EVENT_AT_IN_FUTURE, INVALID_COMMENT, INVALID_TRACKING_NUMBER, ORDER_NOT_FOUND, FORBIDDEN, ORDER_NOT_SHIPPED, ORDER_HAS_RETURN, NOT_OPENAPI_ORDER, TRACKED_BY_CARRIER, TRACKING_NUMBER_MISMATCH, FINAL_STATUS, OUT_OF_ORDER, INVALID_EVENT, INVALID_ORDER_ID, INTERNAL_ERROR]
+          example: "final_status"
+        error:
+          type: string
+          description: Only when `result` is `rejected`. A description of the refusal.
+          example: "the order already has a final shipping status"
+    OrderShippingStatusListResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          description: One result per event, in the order sent.
+          items: {$ref: '#/components/schemas/OrderShippingStatusResult'}
