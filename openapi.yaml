@@ -15145,7 +15145,10 @@ paths:
           `REQUESTED`, `IN_TRANSIT` or `RECEIVED`. Once receiving has started (`PROCESSING`,
           `IN_PUTAWAY`, `COMPLETED`), or when it is already `CANCELED`, the response is `422` with code
           `REPLENISHMENT_NOT_CANCELABLE` and the current status in `context.status`. Retrying a cancel
-          that already succeeded returns this same error with `status: CANCELED`.
+          that already succeeded returns this same error with `status: CANCELED`. In Brazil the cancel
+          waits for the NF-e cancellation, so if your request times out, retry it: a `422`
+          `REPLENISHMENT_NOT_CANCELABLE` with `context.status` `CANCELED` means the replenishment is
+          canceled, and you should treat it as a success.
         - A booked receiving appointment is released.
         - Sell-ahead replenishment: its sell-ahead units are removed from your available stock, including
           units that orders already reserved.
