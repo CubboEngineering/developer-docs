@@ -246,6 +246,54 @@ components:
             - in
             - m
           example: cm
+        is_packageless:
+          type: boolean
+          description: Ships without additional packaging.
+          example: false
+        requires_unit_code:
+          type: boolean
+          description: Each unit is identified by a unique code (serial) scanned at receiving and picking.
+          example: false
+        product_image_url:
+          type:
+            - string
+            - "null"
+          description: >-
+            Link to the product image. It does not expire, is the same on every read and redirects to the
+            image file. Null when the product has no image.
+          example: https://api.cubbo.com/files/blobs/redirect/eyJfcmFpbHMi.../widget.png
+        master_box_quantity:
+          type:
+            - integer
+            - "null"
+          description: >-
+            Units per master box, from the first of the product's SKUs that has one registered. Null when none
+            does.
+          example: 12
+        tax_code:
+          type:
+            - string
+            - "null"
+          description: Brazilian stores only. NCM code of the product.
+          example: "61091000"
+        origin:
+          type:
+            - string
+            - "null"
+          description: Brazilian stores only. Fiscal origin of the goods for the NF-e.
+          example: NATIONAL
+        extipi:
+          type:
+            - string
+            - "null"
+          description: Brazilian stores only. IPI exception code (EX TIPI).
+          example: "001"
+        fci_key:
+          type:
+            - string
+            - "null"
+          description: Brazilian stores only. FCI (import content form) key for the NF-e.
+          example: 00000000-0000-0000-0000-000000000000
         stock:
           oneOf:
             - $ref: "#/components/schemas/ProductStock"
@@ -10362,13 +10410,29 @@ paths:
 
         `units` detail and an optional per-lot `lots` detail. Use it to sync your catalog and stock
 
-        levels; use `GET /lots` when you need one product's lots filtered or paginated.
+        levels; use `GET /lots` when you need one product's lots filtered or paginated. The same list is
 
-        - Results are paginated and ordered by product creation date, newest first. Default page size is 10,
-        maximum 200.
+        also served as `GET /products`.
+
+        - Every product of the store is listed, with or without stock (a product with no units has every stock
+        count at 0). Deleted products are not listed.
+
+        - Results are paginated and ordered by product creation date, newest first; products created at the
+        same instant are ordered by id, newest first, so reading page after page returns every product once.
+        Default page size is 10, maximum 200.
 
         - Pass `skus[]` to restrict the page to products that carry any of the given SKUs (exact match on the
-        SKU).
+        SKU), and `ids[]` to restrict it to the given product ids (1 to 200). Both can be combined; a product
+        must match both. `ids[]` does not change paging: send `per_page` with it to get them in one page.
+
+        - Each product carries its catalog attributes: the logistics fields, `is_packageless`,
+        `requires_unit_code`, `product_image_url` (a link that does not expire, is the same on every read and
+        redirects to the image file, so you can store it; `null` when the product has no image) and
+        `master_box_quantity` (units per master box, taken from the first of the product's SKUs that has one;
+        `null` when none does).
+
+        - On a Brazilian store, each product also carries its fiscal fields: `tax_code` (NCM code), `origin`,
+        `extipi` and `fci_key`. They are not present on stores of other countries.
 
         - `units` is present only when the product has something to report: unit-code (IMEI/serial) products
         list every active, reserved, damaged and lost unit with its unit code; other products list only their
@@ -10410,6 +10474,23 @@ paths:
           example:
             - SKU-RED-M
             - SKU-RED-L
+        - name: ids[]
+          in: query
+          required: false
+          description: >-
+            Only return these products (Cubbo product ids). Repeat the parameter for several ids, 1 to 200. It
+            does not change paging; send `per_page` with it.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 200
+            items:
+              type: integer
+          style: form
+          explode: true
+          example:
+            - 12345
+            - 33000
         - name: page
           in: query
           required: false
@@ -10464,6 +10545,10 @@ paths:
                     width: "8.0"
                     height: "5.0"
                     dimension_unit: cm
+                    is_packageless: false
+                    requires_unit_code: false
+                    product_image_url: https://api.cubbo.com/files/blobs/redirect/eyJfcmFpbHMi.../widget.png
+                    master_box_quantity: 12
                     stock:
                       IN_WAREHOUSE: 250
                       AVAILABLE: 188
@@ -10536,6 +10621,10 @@ paths:
                     width: null
                     height: null
                     dimension_unit: cm
+                    is_packageless: false
+                    requires_unit_code: false
+                    product_image_url: null
+                    master_box_quantity: null
                     stock:
                       IN_WAREHOUSE: 0
                       AVAILABLE: 10
@@ -10600,6 +10689,12 @@ paths:
                 perPageTooLarge:
                   value:
                     error: Parameter per_page cannot be greater than 200
+                tooManyIds:
+                  value:
+                    error: Parameter ids cannot have length greater than 200
+                emptyIds:
+                  value:
+                    error: Parameter ids cannot have length less than 1
                 pageNotInteger:
                   value:
                     error: "'abc' is not a valid Integer"
@@ -14119,6 +14214,92 @@ paths:
         "500":
           $ref: "#/components/responses/InternalServerError"
   /products:
+    get:
+      tags:
+        - Inventory
+      operationId: listProducts
+      summary: List the product catalog of a store
+      description: |
+        The same list as `GET /inventory`, under the catalog's name: every product of the store, with
+        or without stock, with its catalog attributes and stock. It takes the same parameters and
+        returns the same response; see `GET /inventory` for the details.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: store_id
+          in: query
+          required: true
+          description: Store whose catalog you want. Your token must have access to this store.
+          schema:
+            type: integer
+          example: 1234
+        - name: skus[]
+          in: query
+          required: false
+          description: Only return products that carry one of these SKUs (exact match).
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+        - name: ids[]
+          in: query
+          required: false
+          description: >-
+            Only return these products (Cubbo product ids), 1 to 200. It does not change paging; send
+            `per_page` with it.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 200
+            items:
+              type: integer
+          style: form
+          explode: true
+        - name: page
+          in: query
+          required: false
+          description: Page number, starting at 1.
+          schema:
+            type: integer
+            default: 1
+        - name: per_page
+          in: query
+          required: false
+          description: Products per page. Maximum 200.
+          schema:
+            type: integer
+            default: 10
+            maximum: 200
+        - name: include
+          in: query
+          required: false
+          description: >-
+            Comma-separated opt-ins, as in `GET /inventory`. `lot_receipts` adds what the warehouse received
+            of each lot. An unknown value returns 422.
+          schema:
+            type: string
+          example: lot_receipts
+      responses:
+        "200":
+          description: One page of products, as in `GET /inventory`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: Invalid parameters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Parameter store_id is required
+        "500":
+          $ref: "#/components/responses/InternalServerError"
     post:
       tags:
         - Inventory
