@@ -397,11 +397,22 @@ paths:
       operationId: updateProduct
       summary: Update a product
       description: |
-        Updates the editable fields of one product: name, description, price, image, barcode, SKUs,
-        weight and dimensions. Only the fields you send are changed; everything else is kept.
-        - **SKU and barcode changes are blocked once the product has stock** in the warehouse (any unit, in any status). The whole request is rejected with 422 in that case, even if it also carries other fields.
-        - `skus` **replaces** the product's full SKU list: existing SKUs are removed and the ones you send are added. An empty array is treated as "no change". The new SKUs must not be in use by another product of the store.
+        Updates one product of your stores. It takes the same product fields as `POST /products`: name,
+        description, billing name, price, image, barcode, SKUs, weight, dimensions, the handling flags
+        (`is_fragile`, `is_dropshipping`, `has_expiration` with `freshness`, `is_packageless`, `has_imei`,
+        `is_scannable`, `requires_unit_code`) and the Brazilian fiscal fields (`tax_code`, `origin`, `extipi`,
+        `fci_key`). Only the fields you send are changed; everything else is kept. The barcode is `bar_code` here
+        (`upc` on create); `product_image_url` and `master_box_quantity` are not taken: send the image as
+        `product_image`.
+        - **SKU and barcode changes are blocked once the product has stock** in the warehouse (any unit, in any status). The whole request is rejected with 422 in that case, even if it also carries other fields and even if `skus` or `bar_code` equal the stored values: send them only when you change them.
+        - **Some flags cannot change while the product has stock that was not shipped** (any unit still in the warehouse, picked, packed, on its way as presale, or lost): turning on `has_expiration` or `requires_unit_code`, because units already received have no lot or unit code and cannot be given one, and changing `is_dropshipping` or `is_scannable`. The request is rejected with 422 `LOCKED_BY_STOCK`. Turning lot or unit-code tracking off is allowed.
+        - `skus` is the product's **complete final SKU list**: the SKUs you send that the product does not have are added, the product's SKUs you leave out are removed, and the ones it already has are kept as they are. An empty array is treated as "no change". The new SKUs must not be in use by another product of the store, and a SKU listed twice is rejected.
         - `bar_code` must be unique in the store and must not match a SKU of another product.
+        - The same rules as the Cubbo app apply: `has_expiration` needs a `freshness` greater than 0; a product that ends non-scannable needs an image and cannot be packageless, have IMEI or require unit codes; `tax_code` must be configured for the store.
+        - Brazil: `origin`, `extipi` and `fci_key` are accepted only on Brazilian stores (`extipi` and `fci_key` only with external invoicing), `origin` only for scannable products, and `is_scannable` cannot change. A `price` or `weight` you send must be greater than 0 on a scannable product. `origin`, `tax_code`, `extipi` and `fci_key` cannot be sent empty.
+        - Kits cannot be updated with this endpoint (422 `KIT_NOT_EDITABLE`), nor the products of a store with more than one warehouse (422 `MULTIPLE_WAREHOUSES_NOT_SUPPORTED`).
+        - A token can update only the products of its own account's stores, and its API key needs permission to modify products; otherwise the response is `401`.
+        - Business errors carry a `code` you can match on (for example `LOCKED_BY_STOCK`, `SKU_TAKEN`, `PRICE_REQUIRED`). Parameter errors and the SKU and barcode stock block carry only `error`.
         - `weight` is stored in kilograms; send `weight_unit: "g"` (or `"gr"`) to send grams and have the value converted. `weight` must be greater than 0.
         - `length`, `width` and `height` must be between 0.01 and 999999.99.
         - Concurrent updates of the same product are serialized; a second simultaneous update receives `202 Accepted`.
@@ -427,6 +438,8 @@ paths:
                 value: {weight: 750, weight_unit: g, length: 12.5, width: 7, height: 3, dimension_unit: cm}
               replaceSkus:
                 value: {skus: [SKU-RED-M, SKU-RED-M-ALT], bar_code: "7501234567899"}
+              flags:
+                value: {billing_name: Widget Pro - Black Edition, is_fragile: true, has_expiration: true, freshness: 180}
       responses:
         '200':
           description: Product updated.
@@ -511,12 +524,24 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
               examples:
                 hasStock: {value: {error: "Cannot change SKU or bar_code: product already has stock"}}
+                lockedByStock:
+                  value:
+                    error: "Not allowed while product 12345 has stock that was not shipped: turning on has_expiration"
+                    code: LOCKED_BY_STOCK
                 blankName: {value: {error: "Parameter name cannot be blank"}}
                 weightNotPositive: {value: {error: "Parameter weight cannot be less than 0.01"}}
                 dimensionOutOfRange: {value: {error: "Parameter length cannot be less than 0.01"}}
                 dimensionUnit: {value: {error: "Parameter dimension_unit must be within [\"cm\", \"mm\", \"in\", \"m\"]"}}
-                skuTaken: {value: {error: "Products [12346] with same Sku SKU-RED-M"}}
-                upcTaken: {value: {error: "Validation failed: Bar code upc 7501234567890 is already taken for this store."}}
+                skuTaken: {value: {error: "Products [12346] with same Sku SKU-RED-M", code: SKU_TAKEN}}
+                skuDuplicated: {value: {error: "Sku SKU-RED-M appears more than once in this product", code: SKU_DUPLICATED}}
+                barCodeTaken: {value: {error: "Products [12346] with same bar code 7501234567890", code: BAR_CODE_TAKEN}}
+                freshnessRequired: {value: {error: "Freshness must be setted for expirable products.", code: FRESHNESS_REQUIRED}}
+                imageRequired: {value: {error: "Non-scannable products must have an image.", code: IMAGE_REQUIRED}}
+                imageType: {value: {error: "product_image content_type must be image/png or image/jpeg", code: IMAGE_INVALID}}
+                originNotAllowed: {value: {error: "origin is accepted only for scannable products of a Brazil store", code: ORIGIN_NOT_ALLOWED}}
+                priceRequired: {value: {error: "price must be greater than 0 for Brazil stores", code: PRICE_REQUIRED}}
+                kitNotEditable: {value: {error: "kits cannot be edited through this endpoint", code: KIT_NOT_EDITABLE}}
+                multipleWarehouses: {value: {error: "stores with more than one warehouse are not supported", code: MULTIPLE_WAREHOUSES_NOT_SUPPORTED}}
                 imageIncomplete: {value: {error: "Parameter base64_data is required"}}
                 imageTooLarge: {value: {error: "product_image.base64_data exceeds maximum allowed size (10485760 bytes)."}}
         '500': {$ref: '#/components/responses/InternalServerError'}
@@ -1542,7 +1567,7 @@ components:
           example: 109.99
         skus:
           type: array
-          description: Replaces the full SKU list. Rejected when the product has stock. An empty array is ignored.
+          description: The complete final SKU list. SKUs the product lacks are added, the ones left out are removed, and the ones it has are kept. Rejected when the product has stock. An empty array is ignored.
           items: {type: string}
           example: [SKU-RED-M, SKU-RED-M-ALT]
         product_image:
@@ -1579,6 +1604,61 @@ components:
           description: Unit of the dimensions.
           enum: [cm, mm, in, m]
           example: cm
+        billing_name:
+          type: string
+          description: Name printed on invoices, when different from `name`. An empty string clears it.
+          example: Widget Pro - Black Edition
+        is_fragile:
+          type: boolean
+          description: Requires fragile handling.
+          example: true
+        is_dropshipping:
+          type: boolean
+          description: Product fulfilled by dropshipping (Cubbo holds no stock). Cannot change while the product has stock that was not shipped.
+          example: false
+        has_expiration:
+          type: boolean
+          description: Stock is tracked by lot with expiration dates. Requires a `freshness` greater than 0 (sent, or already stored). Cannot be turned on while the product has stock that was not shipped.
+          example: true
+        freshness:
+          type: integer
+          description: Minimum shelf life in days a lot must have when received. Must be greater than 0 when `has_expiration` is true.
+          minimum: 0
+          maximum: 2147483647
+          example: 180
+        is_packageless:
+          type: boolean
+          description: Ships without additional packaging. Not allowed on a non-scannable product.
+          example: false
+        has_imei:
+          type: boolean
+          description: Each unit is identified by an IMEI. Not allowed on a non-scannable product.
+          example: false
+        is_scannable:
+          type: boolean
+          description: Units can be scanned at picking. A product that ends non-scannable needs an image (sent, or already stored). Cannot change on a Brazilian store, nor while the product has stock that was not shipped.
+          example: true
+        requires_unit_code:
+          type: boolean
+          description: Each unit is identified by a unique code (serial) that is scanned at receiving and picking. Cannot be turned on while the product has stock that was not shipped.
+          example: false
+        tax_code:
+          type: string
+          description: Brazil only. NCM code of the product (for example `3401.11.90`) or the id of an NCM configuration of the store. Must already be configured for the store. Cannot be empty.
+          example: "3401.11.90"
+        origin:
+          type: string
+          description: Brazil only, scannable products only. Fiscal origin of the goods for the NF-e.
+          enum: [NATIONAL, FOREIGN_IMPORTED, FOREIGN_ACQUIRED_INTERNALLY, NATIONAL_40_70_IMPORTED, NATIONAL_MANUFACTURED, NATIONAL_0_40_IMPORTED, FOREIGN_DIRECT_IMPORT, FOREIGN_ACQUIRED_INTERNALLY_WITHOUT_NATIONAL_SIMILAR, NATIONAL_70_IMPORTED]
+          example: NATIONAL
+        extipi:
+          type: string
+          description: Brazil only, with external invoicing. IPI exception code (EX TIPI), 2 or 3 digits. Cannot be empty.
+          example: "001"
+        fci_key:
+          type: string
+          description: Brazil only, with external invoicing. FCI (import content form) key for the NF-e. Cannot be empty.
+          example: 00000000-0000-0000-0000-000000000000
 
     ProductCreated:
       type: object
