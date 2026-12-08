@@ -5215,6 +5215,26 @@ components:
         - COMPLETED
         - CANCELED
       example: REQUESTED
+    ReplenishmentCancelResponse:
+      type: object
+      required:
+        - replenishment_id
+        - status
+        - message
+      properties:
+        replenishment_id:
+          type: integer
+          description: Cubbo id of the canceled replenishment.
+          example: 55001
+        status:
+          type: string
+          enum:
+            - CANCELED
+          description: Status of the replenishment after the cancel.
+          example: CANCELED
+        message:
+          type: string
+          example: Replenishment successfully canceled
     ReplenishmentLineProduct:
       type: object
       description: Catalog product referenced by a replenishment line.
@@ -15273,6 +15293,109 @@ paths:
                 providerError:
                   value:
                     error: "WebmaniaError: NF-e not found"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /replenishments/{replenishment_id}/cancel:
+    post:
+      tags:
+        - Replenishments
+      operationId: cancelReplenishment
+      summary: Cancel a replenishment
+      description: |
+        Cancels a replenishment of one of your stores before the warehouse starts receiving it. Use it
+        when a shipment you announced will not arrive.
+
+        - The replenishment can be canceled while its status is `WITHOUT_SCHEDULING`, `PENDING`,
+          `REQUESTED`, `IN_TRANSIT` or `RECEIVED`. Once receiving has started (`PROCESSING`,
+          `IN_PUTAWAY`, `COMPLETED`), or when it is already `CANCELED`, the response is `422` with code
+          `REPLENISHMENT_NOT_CANCELABLE` and the current status in `context.status`. Retrying a cancel
+          that already succeeded returns this same error with `status: CANCELED`. In Brazil the cancel
+          waits for the NF-e cancellation, so if your request times out, retry it: a `422`
+          `REPLENISHMENT_NOT_CANCELABLE` with `context.status` `CANCELED` means the replenishment is
+          canceled, and you should treat it as a success.
+        - A booked receiving appointment is released.
+        - Sell-ahead replenishment: its sell-ahead units are removed from your available stock, including
+          units that orders already reserved.
+        - Brazil: when Cubbo issued the NF-e of entry for the replenishment, that NF-e is canceled with
+          it. If that cancellation is refused (for example, because the NF-e cancellation deadline has
+          passed), the replenishment is not canceled and the response is `422` with code
+          `INVOICE_CANCEL_REJECTED`. If the invoicing provider fails, the response is `500`, the
+          replenishment is left unchanged and you can retry.
+        - A replenishment of a store that issues its receipt invoices through external invoicing cannot be
+          canceled through the API: the response is `422` with code `EXTERNAL_INVOICING_STORE`.
+        - Any other rule that stops the cancel returns `422` with its own `code`, or
+          `REPLENISHMENT_CANCEL_FAILED` when it has none. The replenishment is left unchanged.
+        - Every `422` that refuses the cancel carries the replenishment's current status in
+          `context.status`.
+        - A `replenishment_id` that is not an integer returns `422` with code `INVALID_PARAMETER`, without
+          `context`.
+        - A replenishment that does not exist and one from a store your token cannot access both return
+          `404` with code `REPLENISHMENT_NOT_FOUND`.
+        - A token whose API key is not allowed to modify replenishments returns `401`.
+        - On success Cubbo sends the `replenishmentStatus` webhook with status `CANCELED`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: replenishment_id
+          in: path
+          required: true
+          description: Cubbo id of the replenishment.
+          schema:
+            type: integer
+          example: 55001
+      responses:
+        "200":
+          description: The replenishment was canceled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplenishmentCancelResponse"
+              example:
+                replenishment_id: 55001
+                status: CANCELED
+                message: Replenishment successfully canceled
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The replenishment does not exist or belongs to a store your token cannot access.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: replenishment 55001 not found
+                code: REPLENISHMENT_NOT_FOUND
+        "422":
+          description: >-
+            The replenishment cannot be canceled, or `replenishment_id` is not an integer. Nothing was
+            changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                notCancelable:
+                  value:
+                    error: replenishment id 55001 with status PROCESSING cannot be cancelled.
+                    code: REPLENISHMENT_NOT_CANCELABLE
+                    context:
+                      status: PROCESSING
+                invoiceCancelRejected:
+                  value:
+                    error: the receipt's NF-e could not be canceled, so the receipt was not canceled
+                    code: INVOICE_CANCEL_REJECTED
+                    context:
+                      status: REQUESTED
+                externalInvoicingStore:
+                  value:
+                    error: receipts of a store with external invoicing cannot be canceled through the API
+                    code: EXTERNAL_INVOICING_STORE
+                    context:
+                      status: REQUESTED
+                invalidParameter:
+                  value:
+                    error: Parameter replenishment_id is not a valid Integer
+                    code: INVALID_PARAMETER
         "500":
           $ref: "#/components/responses/InternalServerError"
   /replenishments/{replenishment_id}/invoice-issuing-error:
