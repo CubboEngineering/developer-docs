@@ -5177,9 +5177,9 @@ components:
         result:
           type: string
           description: |
-            `applied`: the order took the status. `duplicate`: the event was already received (or the
-            order already had the status), and nothing was recorded. `rejected`: the event was refused;
-            see `code`.
+            `applied`: the event was recorded and the order took the status. `duplicate`: the event was
+            already received (or the order already had that final status), and nothing was recorded.
+            `rejected`: the event was refused; see `code`.
           enum:
             - applied
             - duplicate
@@ -13101,14 +13101,17 @@ paths:
           that Cubbo tracks answers `422` `TRACKED_BY_CARRIER`.
         - The order must be `shipped`. An order in a return answers `ORDER_HAS_RETURN`, and any other
           status answers `ORDER_NOT_SHIPPED`.
-        - The status only moves forward. An order already in `shipment_delivered`, `shipment_returned` or
-          `shipment_canceled` refuses any other status with `FINAL_STATUS`; contact Cubbo support to
-          correct one. An `event_at` older than when the order shipped, or than the order's last shipping
-          event, answers `OUT_OF_ORDER`. The same instant is accepted.
+        - The status only moves forward. `shipment_delivered`, `shipment_returned` and `shipment_canceled`
+          are final: once the order has one, any other status answers `FINAL_STATUS`, and only Cubbo
+          support can correct it, so send them only when they are certain. An `event_at` older than when
+          the order shipped, or than the order's last shipping event, answers `OUT_OF_ORDER`. The same
+          instant is accepted.
         - Sending an event again answers `200` with `result: duplicate` and records nothing, so you can
           retry an event, or a whole list, safely. An event is the same when it has the same
-          `shipping_status` and `event_at`, even after a later event was applied. Sending the status the
-          order already has also answers `duplicate`.
+          `shipping_status` and `event_at`, even after a later event was applied. Sending the final status
+          the order already has also answers `duplicate`. Any other status the order already has, with a
+          new `event_at`, is a new event and is recorded: report a second failed delivery attempt as
+          another `shipment_with_incident`.
         - `event_at` is when the event happened. It becomes the time of the event in the order history
           and, for `shipment_delivered`, the delivery time of the order.
         - `tracking_number` is optional, at most 100 characters. When you send it and the order has a
@@ -13141,7 +13144,7 @@ paths:
               comment: Received at the front desk
       responses:
         "200":
-          description: The event was applied, or the order already had that status (nothing recorded).
+          description: The event was applied, or it was a duplicate (nothing recorded).
           content:
             application/json:
               schema:
@@ -14079,9 +14082,9 @@ paths:
       summary: Report the shipping status of several orders
       description: |
         Reports up to 100 shipping events in one call, each with its own `order_id`, under the rules of
-        `POST /orders/{order_id}/shipping-status`. Each event is applied on its own, in the order you send
-        them: a refused event does not stop the others, and two events of the same order are applied one
-        after the other.
+        `POST /orders/{order_id}/shipping-status`. Each event is applied on its own: a refused event does
+        not stop the others. Events are applied oldest first by `event_at`, whatever order you list them
+        in, so a list can carry an order's events newest first.
         - The response is `200` with one result per event, in the order sent. Check the `result` of each.
         - A list that is empty or has more than 100 events is refused whole with `422` `INVALID_EVENTS`.
         - Three codes exist only in a list, each with `order_id: null`: `INVALID_EVENT` (an entry that is
