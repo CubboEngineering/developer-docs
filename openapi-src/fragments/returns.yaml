@@ -435,7 +435,8 @@ paths:
           `created_order`. Recording an inspection first (`POST /returns/{return_id}/inspection`) is
           optional.
         - If the recorded inspection is `rejected`, the exchange cannot be accepted: the call answers
-          422 `INSPECTION_REJECTED` and the replacement items stay reserved. Reject the exchange instead.
+          422 `INSPECTION_REJECTED` and the replacement items stay reserved. Reject the exchange, or send the
+          customer's own device back with `POST /returns/{return_id}/return-to-customer`.
         - The replacement is attributed to your store's API integration, so it sends the same order
           webhooks as an order you created through the API.
         - The request body is empty. Your API credentials need the permission to resolve returns.
@@ -585,6 +586,118 @@ paths:
                   value: {error: "return 98766 has not been received yet", code: RETURN_NOT_RECEIVED}
                 alreadyHasOrder:
                   value: {error: "return 98766 already has an exchange order", code: RETURN_ALREADY_HAS_ORDER}
+        '500': {$ref: '#/components/responses/InternalServerError'}
+
+  /returns/{return_id}/return-to-customer:
+    post:
+      tags: [Returns]
+      operationId: returnToCustomer
+      summary: Send the customer's own device back after a rejected inspection
+      description: |
+        For stores where your system decides each exchange: when your inspection of the returned device
+        is rejected, call this endpoint to send that same device back to the customer, with no
+        replacement and no refund. Cubbo creates an order to the customer from the original one (same
+        customer and shipping data) with one line per unit code (IMEI or serial number) received on this
+        return, each tied to that exact unit, and releases the replacement items reserved for the
+        exchange.
+
+        - The return must be of type `EXCHANGE`, already received (status `RECEIVED` or `REENTERED`),
+          and without a replacement order.
+        - Your inspection must be recorded as `rejected` first
+          (`POST /returns/{return_id}/inspection`); otherwise the call answers 422
+          `INSPECTION_NOT_REJECTED`.
+        - Only returns whose products are tracked by unit code can be sent back. A return that received
+          no unit code answers 422 `NO_RECEIVED_UNIT_CODES`.
+        - A device still being put away in the warehouse answers 422 `RETURNED_UNIT_NOT_PUT_AWAY`: retry
+          once it is put away. Nothing changes meanwhile.
+        - A device that came back damaged, is on hold, or is no longer available to be picked in the
+          warehouse cannot be sent back: 422 `RETURNED_UNIT_NOT_SHIPPABLE`, and nothing changes.
+        - One decision per return. A second call, or accepting or rejecting the exchange afterwards,
+          answers 422 `RETURN_ALREADY_HAS_ORDER`.
+        - Afterwards `GET /returns/{return_id}` shows `resolution: returned_to_customer` and the order in
+          `created_order`. The order is attributed to your store's API integration and sends the same
+          order webhooks as an order you created through the API; their `created_by_return` carries
+          `resolution: returned_to_customer`, so your invoicing system can tell it from a sale.
+        - The request body is empty. Your API credentials need the permission to resolve returns.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: return_id
+          in: path
+          required: true
+          description: Numeric id of the `EXCHANGE` return.
+          schema:
+            type: integer
+          example: 98766
+      responses:
+        '201':
+          description: The order to the customer, with its `order_lines` and `shipping_method`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+              example:
+                id: 987701
+                store_id: 1234
+                order_number: "ORD-0001_R"
+                status: "initial"
+                channel_created_at: "2026-10-12T15:04:05.000Z"
+                order_date: "2026-10-12T15:04:05.000Z"
+                shipping_email: "buyer@example.com"
+                is_paid: true
+                is_cod: false
+                currency: "BRL"
+                shipping_method:
+                  id: 321
+                  carrier_name: "Correios"
+                  shipping_name: "SEDEX"
+                  is_cod: false
+                order_lines:
+                  - id: 554434
+                    name: "Smartphone 128GB"
+                    sku: "PHONE-BLK-128"
+                    quantity: 1
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404':
+          description: No return with that id in your stores.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: "no return found with return_id 98766"
+        '409':
+          description: Another decision on the same exchange is still being processed, or the return is being received at the warehouse right now. Retry after a moment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnError'
+              example:
+                error: "an exchange decision for this return is already in progress"
+                code: EXCHANGE_DECISION_IN_FLIGHT
+        '422':
+          description: The device cannot be sent back.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnError'
+              examples:
+                notExchange:
+                  value: {error: "return 98766 is not an exchange", code: RETURN_NOT_EXCHANGE}
+                notReceived:
+                  value: {error: "return 98766 has not been received yet", code: RETURN_NOT_RECEIVED}
+                alreadyHasOrder:
+                  value: {error: "return 98766 already has an exchange order", code: RETURN_ALREADY_HAS_ORDER}
+                inspectionNotRejected:
+                  value: {error: "return 98766 has no rejected inspection", code: INSPECTION_NOT_REJECTED}
+                noUnitCodes:
+                  value: {error: "return 98766 received no unit codes", code: NO_RECEIVED_UNIT_CODES}
+                unitNotPutAway:
+                  value: {error: "return 98766 has a received unit not put away yet", code: RETURNED_UNIT_NOT_PUT_AWAY}
+                unitNotShippable:
+                  value: {error: "return 98766 has a received unit that cannot go back to the customer", code: RETURNED_UNIT_NOT_SHIPPABLE}
+                noIntegration:
+                  value: {error: "Channel integration for openapi not found, contact support.", code: CHANNEL_INTEGRATION_NOT_FOUND}
         '500': {$ref: '#/components/responses/InternalServerError'}
 
   /returns/{return_id}/inspection:
@@ -1314,8 +1427,10 @@ components:
         - `pending`: no replacement and no refund yet; `resolution_detail` says what it waits for.
         - `replacement`: the replacement order exists (`created_order`).
         - `refund`: you rejected the exchange with `POST /returns/{return_id}/reject-exchange`.
+        - `returned_to_customer`: after a rejected inspection, the customer's own device is going back to
+          them (`POST /returns/{return_id}/return-to-customer`); the order is in `created_order`.
         - `cancelled`: the exchange was cancelled, or nothing came back.
-      enum: [pending, replacement, refund, cancelled]
+      enum: [pending, replacement, refund, returned_to_customer, cancelled]
       example: pending
 
     ReturnResolutionDetail:
