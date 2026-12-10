@@ -73,6 +73,8 @@ webhooks:
                     notes: "Wrong size"
                     return_type: EXCHANGE
                     created_at: "2026-10-10T12:00:00Z"
+                    resolution: replacement
+                    resolution_detail: null
                     returned_order:
                       id: 987654
                       order_number: "ORD-0001"
@@ -963,6 +965,21 @@ components:
           format: date-time
           description: When the return was created.
           example: "2026-10-10T12:00:00Z"
+        resolution:
+          description: |
+            What this order is for an `EXCHANGE` return, null for other return types. `replacement`: the
+            exchange's replacement items. `returned_to_customer`: the customer's own device going back to
+            them after a rejected inspection; it is not a sale, so do not invoice it as one.
+          oneOf:
+            - $ref: '#/components/schemas/ReturnResolution'
+            - type: 'null'
+          example: replacement
+        resolution_detail:
+          description: What a `pending` exchange waits for; null otherwise.
+          oneOf:
+            - $ref: '#/components/schemas/ReturnResolutionDetail'
+            - type: 'null'
+          example: null
         returned_order:
           type: object
           description: The order being returned. Contains at least `id`, `order_number` and `status`; other order fields may also be present.
