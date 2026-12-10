@@ -608,10 +608,10 @@ paths:
           `INSPECTION_NOT_REJECTED`.
         - Only returns whose products are tracked by unit code can be sent back. A return that received
           no unit code answers 422 `NO_RECEIVED_UNIT_CODES`.
-        - A device that came back damaged, or that is no longer available in the warehouse, cannot be
-          sent back: 422 `RETURNED_UNIT_NOT_SHIPPABLE`, and nothing changes.
-        - A device still being put away in the warehouse is shipped once it is put away; the order waits
-          until then.
+        - A device still being put away in the warehouse answers 422 `RETURNED_UNIT_NOT_PUT_AWAY`: retry
+          once it is put away. Nothing changes meanwhile.
+        - A device that came back damaged, is on hold, or is no longer available to be picked in the
+          warehouse cannot be sent back: 422 `RETURNED_UNIT_NOT_SHIPPABLE`, and nothing changes.
         - One decision per return. A second call, or accepting or rejecting the exchange afterwards,
           answers 422 `RETURN_ALREADY_HAS_ORDER`.
         - Afterwards `GET /returns/{return_id}` shows `resolution: returned_to_customer` and the order in
@@ -692,6 +692,8 @@ paths:
                   value: {error: "return 98766 has no rejected inspection", code: INSPECTION_NOT_REJECTED}
                 noUnitCodes:
                   value: {error: "return 98766 received no unit codes", code: NO_RECEIVED_UNIT_CODES}
+                unitNotPutAway:
+                  value: {error: "return 98766 has a received unit not put away yet", code: RETURNED_UNIT_NOT_PUT_AWAY}
                 unitNotShippable:
                   value: {error: "return 98766 has a received unit that cannot go back to the customer", code: RETURNED_UNIT_NOT_SHIPPABLE}
                 noIntegration:
