@@ -2312,7 +2312,7 @@ components:
             tracking_number: TRACK123
     OrderCreateError:
       type: object
-      description: Error body of `POST /orders` and `POST /orders/create-and-ship`.
+      description: Error body of `POST /orders`, `POST /orders/create-and-ship` and `POST /orders/remove-stock`.
       required:
         - error
       properties:
@@ -2619,6 +2619,53 @@ components:
           type: string
           description: MIME type.
           example: application/pdf
+    RemoveStockOrderCreateRequest:
+      type: object
+      required:
+        - store_id
+        - order_number
+        - order_type
+        - products
+      properties:
+        store_id:
+          type: integer
+          description: Store the stock belongs to.
+          example: 1234
+        order_number:
+          type: string
+          description: Your identifier for the removal, unique per store.
+          example: REM-DMG-0001
+        order_type:
+          type: string
+          enum:
+            - REMOVE_STOCK
+            - REMOVE_DAMAGED_STOCK
+            - REMOVE_EXPIRED_STOCK
+            - REMOVE_LOST_STOCK
+          description: >-
+            Which stock the removal takes: sellable (`REMOVE_STOCK`, no availability check), damaged, expired
+            or already lost units.
+          example: REMOVE_DAMAGED_STOCK
+        products:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RemoveStockProductLine"
+    RemoveStockProductLine:
+      type: object
+      required:
+        - sku
+        - quantity
+      properties:
+        sku:
+          type: string
+          description: A SKU of the product in the store.
+          example: SKU-RED-M
+        quantity:
+          type: integer
+          minimum: 1
+          description: Units to remove.
+          example: 2
     BrazilOrderCreateRequest:
       type: object
       description: >-
@@ -9515,11 +9562,12 @@ components:
                 - replenishmentScheduled
     WebhookReplenishmentProduct:
       type: object
-      description: Expected and received quantity of one product in the replenishment.
+      description: Expected, received and damaged quantity of one product in the replenishment.
       required:
         - skus
         - expected_quantity
         - received_quantity
+        - damaged_quantity
       properties:
         product_code:
           type:
@@ -9540,8 +9588,12 @@ components:
           example: 200
         received_quantity:
           type: integer
-          description: Units received so far (excludes presale units not yet arrived).
+          description: Units received so far, damaged units included (excludes presale units not yet arrived).
           example: 198
+        damaged_quantity:
+          type: integer
+          description: Units of `received_quantity` that arrived damaged. 0 when none did.
+          example: 3
     WebhookSupplierInvoice:
       type: object
       description: A supplier invoice captured at reception.
@@ -14278,6 +14330,164 @@ paths:
                     error: "Error al cancelar la orden: 123456, No se puede cancelar un envío con guía externa"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /orders/remove-stock:
+    post:
+      tags:
+        - Orders
+      operationId: createRemoveStockOrder
+      summary: Create a stock removal order
+      description: |
+        Creates a stock removal: stock that leaves the warehouse back to you, for example damaged units
+        you want returned. Use it for stores served from a warehouse outside Brazil; a Brazil store
+        creates removals through `POST /brazil/orders`, where the removal carries its NF-e.
+
+        A removal has no buyer and no carrier. Cubbo takes the recipient from the warehouse, the billing
+        data from your store and the shipping method from the warehouse's pickup method, so you send
+        only the order number, the type and the products. `shipping`, `billing` and shipping-method
+        fields are not part of this request.
+
+        - `order_type` is required and picks the stock the order takes:
+          - `REMOVE_STOCK`: sellable stock. There is no availability check: units the warehouse does not
+            have leave the order in backorder instead of answering an error.
+          - `REMOVE_DAMAGED_STOCK` / `REMOVE_EXPIRED_STOCK`: damaged or expired units in the warehouse.
+            Asking for more than it holds answers 422 `INSUFFICIENT_REMOVABLE_STOCK`, naming the
+            available quantity per SKU.
+          - `REMOVE_LOST_STOCK`: writes off units already recorded as lost. It is applied synchronously
+            and all-or-nothing, and the order comes back already `shipped`.
+        - `products` take `sku` and `quantity` (at least 1). Every SKU must exist in the store.
+        - Duplicate protection works like `POST /orders`: 422 `ORDER_ALREADY_EXISTS` with the existing
+          `order_id` in `context` for an `order_number` already used in the store, and 409
+          `DUPLICATE_REQUEST_IN_FLIGHT` while another request for the same `order_number` is in progress.
+        - Track the order like any other with `GET /orders`; it reports its `order_type`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemoveStockOrderCreateRequest"
+            examples:
+              damaged:
+                summary: Return damaged units to you
+                value:
+                  store_id: 1234
+                  order_number: REM-DMG-0001
+                  order_type: REMOVE_DAMAGED_STOCK
+                  products:
+                    - sku: SKU-RED-M
+                      quantity: 2
+                    - sku: SKU-BLUE-L
+                      quantity: 1
+      responses:
+        "200":
+          description: >-
+            Order created. Same payload as `POST /orders`. A `REMOVE_LOST_STOCK` order is returned already in
+            status `shipped`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+              example:
+                id: 987660
+                store_id: 1234
+                order_number: REM-DMG-0001
+                status: initial
+                shipping_email: null
+                has_missing_info: false
+                missing_info: null
+                shipping_address_1: Av. Industria
+                order_lines:
+                  - id: 55510
+                    name: Red T-shirt M
+                    sku: SKU-RED-M
+                    quantity: 2
+                    generated: false
+                  - id: 55511
+                    name: Blue T-shirt L
+                    sku: SKU-BLUE-L
+                    quantity: 1
+                    generated: false
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/DuplicateRequestInFlight"
+        "422":
+          description: >-
+            Validation or business error, with the same body as `POST /orders`. An order that fails Cubbo's
+            order validation (for example a warehouse with no pickup shipping method) returns `{"errors":
+            [{field, code, additional_info}]}` instead.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/OrderCreateError"
+                  - $ref: "#/components/schemas/OrderFieldValidationError"
+              examples:
+                orderTypeMissing:
+                  value:
+                    error: Parameter order_type is required
+                    code: null
+                    context: null
+                invalidOrderType:
+                  value:
+                    error: >-
+                      Parameter order_type must be within ["REMOVE_STOCK", "REMOVE_DAMAGED_STOCK",
+                      "REMOVE_EXPIRED_STOCK", "REMOVE_LOST_STOCK"]
+                    code: null
+                    context: null
+                quantityTooLow:
+                  value:
+                    error: Parameter quantity cannot be less than 1
+                    code: null
+                    context: null
+                skuNotFound:
+                  value:
+                    error: skus SKU-UNKNOWN not found in Cubbo
+                    code: ""
+                    context: null
+                insufficientStock:
+                  summary: REMOVE_DAMAGED_STOCK / REMOVE_EXPIRED_STOCK asks for more than the warehouse holds
+                  value:
+                    error: "not enough DAMAGED stock in warehouse 7 -> SKU-RED-M: requested 3, 2 available"
+                    code: INSUFFICIENT_REMOVABLE_STOCK
+                    context: null
+                orderAlreadyExists:
+                  value:
+                    error: order with order_number REM-DMG-0001 already exists with id 987660
+                    code: ORDER_ALREADY_EXISTS
+                    context:
+                      order_id: 987660
+                brazilStore:
+                  value:
+                    error: store is from Brazil, use /brazil/orders endpoint
+                    code: ""
+                    context: null
+                storeWithoutWarehouse:
+                  value:
+                    error: store 1234 has no warehouse to remove stock from
+                    code: ""
+                    context: null
+                channelIntegrationNotFound:
+                  value:
+                    error: Channel integration for openapi not found, contact support.
+                    code: ""
+                    context: null
+                validationFailed:
+                  summary: Order failed field validation
+                  value:
+                    errors:
+                      - field: shipping_method
+                        code: MISSING_SHIPPING_METHOD
+                        additional_info: {}
+        "500":
+          description: Unexpected error (including an unknown `store_id`). Nothing was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unexpected error
   /orders/shipping-status:
     post:
       tags:
@@ -19150,6 +19360,7 @@ webhooks:
                     - SKU-RED-M
                   expected_quantity: 200
                   received_quantity: 0
+                  damaged_quantity: 0
               supplier_invoices: []
               sequence: 1791234567890
       responses:
@@ -19201,6 +19412,7 @@ webhooks:
                     - SKU-RED-M
                   expected_quantity: 200
                   received_quantity: 0
+                  damaged_quantity: 0
               supplier_invoices: []
               sequence: 1791239000000
       responses:
@@ -19221,9 +19433,13 @@ webhooks:
         `COMPLETED` (receipt closed) or `CANCELED`. Other statuses (`RECEIVED` at dock arrival, the
         pre-arrival statuses) do not produce this event.
 
-        - `products` carries, per product, the expected quantity and the quantity received so far;
-          `supplier_invoices` carries the supplier invoice numbers captured at reception. Both are omitted
-          when `status` is `CANCELED`.
+        - `products` carries, per product, the expected quantity, the quantity received so far and how
+          many of the received units arrived damaged; `supplier_invoices` carries the supplier invoice
+          numbers captured at reception. Both are omitted when `status` is `CANCELED`.
+        - `damaged_quantity` is part of `received_quantity`, so the units you can sell are
+          `received_quantity - damaged_quantity`. It keeps counting a damaged unit after a damaged-stock
+          removal takes it, so it does not drop between `IN_PUTAWAY` and `COMPLETED`. Units damaged later
+          in storage or on a return are not counted.
         - `sell_ahead` is `true` for presale replenishments whose stock could be sold before arrival.
         - `sequence` is the timestamp of the transition in epoch milliseconds; retries keep it.
         - `X-Cubbo-Idempotency-Key` is deterministic (`replenishment:<id>:<status>:<integration>`).
@@ -19258,6 +19474,7 @@ webhooks:
                         - SKU-RED-M
                       expected_quantity: 200
                       received_quantity: 198
+                      damaged_quantity: 3
                   supplier_invoices:
                     - invoice_number: F-0001
                   sequence: 1792000000000
