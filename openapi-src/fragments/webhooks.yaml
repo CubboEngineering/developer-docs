@@ -386,6 +386,7 @@ webhooks:
                   skus: ["SKU-RED-M"]
                   expected_quantity: 200
                   received_quantity: 0
+                  damaged_quantity: 0
               supplier_invoices: []
               sequence: 1791234567890
       responses:
@@ -436,6 +437,7 @@ webhooks:
                   skus: ["SKU-RED-M"]
                   expected_quantity: 200
                   received_quantity: 0
+                  damaged_quantity: 0
               supplier_invoices: []
               sequence: 1791239000000
       responses:
@@ -456,9 +458,13 @@ webhooks:
         `COMPLETED` (receipt closed) or `CANCELED`. Other statuses (`RECEIVED` at dock arrival, the
         pre-arrival statuses) do not produce this event.
 
-        - `products` carries, per product, the expected quantity and the quantity received so far;
-          `supplier_invoices` carries the supplier invoice numbers captured at reception. Both are omitted
-          when `status` is `CANCELED`.
+        - `products` carries, per product, the expected quantity, the quantity received so far and how
+          many of the received units arrived damaged; `supplier_invoices` carries the supplier invoice
+          numbers captured at reception. Both are omitted when `status` is `CANCELED`.
+        - `damaged_quantity` is part of `received_quantity`, so the units you can sell are
+          `received_quantity - damaged_quantity`. It keeps counting a damaged unit after a damaged-stock
+          removal takes it, so it does not drop between `IN_PUTAWAY` and `COMPLETED`. Units damaged later
+          in storage or on a return are not counted.
         - `sell_ahead` is `true` for presale replenishments whose stock could be sold before arrival.
         - `sequence` is the timestamp of the transition in epoch milliseconds; retries keep it.
         - `X-Cubbo-Idempotency-Key` is deterministic (`replenishment:<id>:<status>:<integration>`).
@@ -492,6 +498,7 @@ webhooks:
                       skus: ["SKU-RED-M"]
                       expected_quantity: 200
                       received_quantity: 198
+                      damaged_quantity: 3
                   supplier_invoices:
                     - invoice_number: "F-0001"
                   sequence: 1792000000000
@@ -1583,8 +1590,8 @@ components:
 
     WebhookReplenishmentProduct:
       type: object
-      description: Expected and received quantity of one product in the replenishment.
-      required: [skus, expected_quantity, received_quantity]
+      description: Expected, received and damaged quantity of one product in the replenishment.
+      required: [skus, expected_quantity, received_quantity, damaged_quantity]
       properties:
         product_code:
           type: [string, 'null']
@@ -1602,8 +1609,12 @@ components:
           example: 200
         received_quantity:
           type: integer
-          description: Units received so far (excludes presale units not yet arrived).
+          description: Units received so far, damaged units included (excludes presale units not yet arrived).
           example: 198
+        damaged_quantity:
+          type: integer
+          description: Units of `received_quantity` that arrived damaged. 0 when none did.
+          example: 3
 
     WebhookSupplierInvoice:
       type: object
