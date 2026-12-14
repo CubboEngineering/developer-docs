@@ -12,6 +12,7 @@ de consultar periodicamente os endpoints de listagem.
 |---|---|---|
 | `orderUpdated` | Pedidos | O pedido é criado ou muda de status: processamento, retenção e liberação, separação, cancelamento, devoluções. |
 | `orderFulfilled` | Pedidos | As etiquetas são geradas e o pedido sai do armazém. |
+| `orderDispatched` | Pedidos | O armazém carrega a primeira caixa do pedido no caminhão da transportadora. Desativado por padrão: a Cubbo o ativa por integração. |
 | `shippingUpdated` | Pedidos | A transportadora informa um novo status de rastreamento para um pacote. Pedidos com vários pacotes enviam um evento por pacote. |
 | `inventoryMovement` | Inventário | O estoque disponível muda para um ou mais produtos. O payload é um retrato do estoque atual, não uma diferença. |
 | `replenishmentCreated` | Recebimentos | Um recebimento (replenishment) é criado. |
@@ -65,7 +66,7 @@ Responda `2xx` em até 10 segundos. Aceite esse ping mesmo que ele não seja ass
 | `isa` | Momento de emissão, em segundos Unix. |
 | `exp` | Momento de expiração, em segundos Unix. Sempre `isa` mais 300. |
 | `X-Cubbo-Hmac-SHA256` | Assinatura, 64 caracteres hexadecimais em minúsculas. |
-| `X-Cubbo-Idempotency-Key` | Chave estável para deduplicação. Enviada em `shippingUpdated`, `inventoryMovement` e nos eventos de recebimento e de devolução. |
+| `X-Cubbo-Idempotency-Key` | Chave estável para deduplicação. Enviada em `orderDispatched`, `shippingUpdated`, `inventoryMovement` e nos eventos de recebimento e de devolução. |
 | `Authorization` | `Bearer <token>`, somente quando OAuth está configurado para o seu endpoint. |
 
 Os headers estáticos configurados para a sua integração também são adicionados.
@@ -173,6 +174,7 @@ As novas tentativas reenviam o mesmo corpo, mas com um novo ID de mensagem, `isa
 | Evento | Deduplicar por |
 |---|---|
 | `orderUpdated`, `orderFulfilled` | `id`, `status` e `updated_at` em conjunto. |
+| `orderDispatched` | `X-Cubbo-Idempotency-Key`. |
 | `shippingUpdated` | `X-Cubbo-Idempotency-Key`. Quando estiver ausente, use `order_number` e `status`. |
 | `inventoryMovement` | `X-Cubbo-Idempotency-Key`. Ignore também qualquer evento cujo `sequence` não seja maior que o último que você processou para essa loja. |
 | `replenishmentCreated`, `replenishmentScheduled`, `replenishmentStatus` | `X-Cubbo-Idempotency-Key`. |
