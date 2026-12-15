@@ -304,6 +304,7 @@ paths:
         - **Barcode and SKU rules.** Both the barcode (`upc`) and every SKU must be unique within the store, and a barcode may not reuse a value already registered as a SKU of another product (or the other way round). The request is rejected with 422 when any of them is already taken. SKUs are trimmed of surrounding whitespace.
         - **Weight.** `weight` is stored in kilograms. Send `weight_unit: "g"` (or `"gr"`) to send grams; the value is converted to kg and the stored unit becomes `kg`. Any other unit is stored as sent, without conversion.
         - **Dimensions.** `length`, `width` and `height` must be between 0.01 and 999999.99; `dimension_unit` defaults to `cm`.
+        - **Pre-packed products.** `is_packageless: true` marks a product that ships in its own box, so `weight`, `length`, `width` and `height` are required and must be greater than 0. Otherwise the request is rejected with 422 and the error names what is missing.
         - **Dropshipping.** `is_dropshipping: true` marks a product that Cubbo does not stock. It cannot be combined with `has_variants`.
         - **Non-scannable (marketing) products.** `is_scannable: false` requires a `product_image` and cannot be combined with `has_variants`.
         - **Expiration.** When `has_expiration` is true you must also send `freshness` (minimum shelf-life in days required at receiving), or the product fails validation.
@@ -472,6 +473,7 @@ paths:
                 skuOrUpcExists: {value: {error: "A product with provided sku or upc already exists for this store (SKU-RED-M,7501234567890)"}}
                 upcTaken: {value: {error: "Validation failed: Bar code upc 7501234567890 is already taken for this store."}}
                 freshnessRequired: {value: {error: "Validation failed: Freshness Freshness must be setted for expirable products."}}
+                packagelessDataRequired: {value: {error: "Validation failed: Pre-packed products need their weight and dimensions. Missing: length, width, height."}}
                 ncmNotConfigured: {value: {error: "NCM 34011190 not configured for this store"}}
                 nonScannableNeedsImage: {value: {error: "Non-scannable products must have an image."}}
                 nonScannableWithVariants: {value: {error: "Non-scannable products cannot have variants."}}
@@ -502,6 +504,7 @@ paths:
         - `skus` is the product's **complete final SKU list**: the SKUs you send that the product does not have are added, the product's SKUs you leave out are removed, and the ones it already has are kept as they are. An empty array is treated as "no change". The new SKUs must not be in use by another product of the store, and a SKU listed twice is rejected.
         - `bar_code` must be unique in the store and must not match a SKU of another product.
         - The same rules as the Cubbo app apply: `has_expiration` needs a `freshness` greater than 0; a product that ends non-scannable needs an image and cannot be packageless, have IMEI or require unit codes; `tax_code` must be configured for the store.
+        - Turning `is_packageless` on needs the product to end with `weight`, `length`, `width` and `height` greater than 0, sent in the same request or already stored. Otherwise the response is 422 `PACKAGELESS_DATA_REQUIRED`. A product that already was packageless can still be updated without them.
         - Brazil: `origin`, `extipi` and `fci_key` are accepted only on Brazilian stores (`extipi` and `fci_key` only with external invoicing), `origin` only for scannable products, and `is_scannable` cannot change. A `price` or `weight` you send must be greater than 0 on a scannable product. `origin`, `tax_code`, `extipi` and `fci_key` cannot be sent empty.
         - Kits cannot be updated with this endpoint (422 `KIT_NOT_EDITABLE`), nor the products of a store with more than one warehouse (422 `MULTIPLE_WAREHOUSES_NOT_SUPPORTED`).
         - A token can update only the products of its own account's stores, and its API key needs permission to modify products; otherwise the response is `401`.
@@ -629,6 +632,7 @@ paths:
                 skuDuplicated: {value: {error: "Sku SKU-RED-M appears more than once in this product", code: SKU_DUPLICATED}}
                 barCodeTaken: {value: {error: "Products [12346] with same bar code 7501234567890", code: BAR_CODE_TAKEN}}
                 freshnessRequired: {value: {error: "Freshness must be setted for expirable products.", code: FRESHNESS_REQUIRED}}
+                packagelessDataRequired: {value: {error: "Pre-packed products need their weight and dimensions. Missing: length, width, height.", code: PACKAGELESS_DATA_REQUIRED}}
                 imageRequired: {value: {error: "Non-scannable products must have an image.", code: IMAGE_REQUIRED}}
                 imageType: {value: {error: "product_image content_type must be image/png or image/jpeg", code: IMAGE_INVALID}}
                 originNotAllowed: {value: {error: "origin is accepted only for scannable products of a Brazil store", code: ORIGIN_NOT_ALLOWED}}
@@ -1579,7 +1583,7 @@ components:
           example: "3401.11.90"
         is_packageless:
           type: boolean
-          description: Ships without additional packaging.
+          description: Ships without additional packaging. When true, `weight`, `length`, `width` and `height` are required.
           default: false
           example: false
         has_imei:
@@ -1753,7 +1757,7 @@ components:
           example: 180
         is_packageless:
           type: boolean
-          description: Ships without additional packaging. Not allowed on a non-scannable product.
+          description: Ships without additional packaging. Not allowed on a non-scannable product. Turning it on needs `weight`, `length`, `width` and `height`, sent or already stored.
           example: false
         has_imei:
           type: boolean
