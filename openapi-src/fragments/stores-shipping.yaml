@@ -281,6 +281,129 @@ paths:
                     error: No shipping groups found on source store 1234 for the given ids
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /stores/{id}/change-status:
+    post:
+      tags:
+        - Stores
+      operationId: changeStoreStatus
+      summary: Turn a store off or back on
+      description: |
+        Turns one store of your account off (`DISABLED`) or back on (`ENABLED`). Your credential can change any store of
+        its account, not only the one it is bound to. The other stores of the account are not affected.
+
+        - While a store is off, its new orders are still received, but they wait: the warehouse does not start
+          them until you turn the store back on. Orders already being prepared are finished, and stock removal orders
+          are still processed. Turning a store off does not delete it.
+        - You can turn back on only a store that was turned off by you (through this endpoint or in the Cubbo app) or
+          by an expired A1 certificate. A store that Cubbo turned off, for example for non-payment or because the
+          contract ended, can only be turned on by Cubbo: the call answers `NOT_DISABLED_BY_BRAND`.
+        - While Cubbo has your account turned off, none of its stores can be changed: the call answers
+          `ACCOUNT_DISABLED`.
+        - Brazil: a store that was turned off because its A1 certificate expired turns back on only once the renewed
+          certificate is uploaded. Until then the call answers `CERTIFICATE_STILL_EXPIRED`.
+        - Sending the status the store already has changes nothing and answers `200`, so the call is safe to repeat.
+          While your account is turned off it answers `ACCOUNT_DISABLED` instead.
+        - Limited to 60 requests per minute per credential.
+        - Read-only credentials cannot use this endpoint.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Id of the store. It must belong to your account.
+          schema:
+            type: integer
+            example: 4821
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [ENABLED, DISABLED]
+                  description: "`DISABLED` turns the store off, `ENABLED` turns it back on."
+            example:
+              status: DISABLED
+      responses:
+        "200":
+          description: The store's status after the call
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreStatus"
+              examples:
+                turnedOff:
+                  summary: The store is off
+                  value:
+                    id: 4821
+                    status: DISABLED
+                    operating: false
+                turnedOn:
+                  summary: The store is on
+                  value:
+                    id: 4821
+                    status: ENABLED
+                    operating: true
+        "401":
+          description: Missing or invalid token, or a credential that cannot change stores
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedError"
+              examples:
+                invalidToken:
+                  value:
+                    error: Unauthorized
+                    message: invalid token
+                readOnly:
+                  value:
+                    error: Unauthorized
+                    message: this API key cannot turn stores off or on
+        "404":
+          description: No store of your account has this id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: store 4821 not found
+                code: STORE_NOT_FOUND
+        "422":
+          description: The status was not changed. `code` says why.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                turnedOffByCubbo:
+                  value:
+                    error: Cubbo turned this store off; only Cubbo can turn it back on
+                    code: NOT_DISABLED_BY_BRAND
+                accountOff:
+                  value:
+                    error: the store's account is turned off; contact Cubbo
+                    code: ACCOUNT_DISABLED
+                certificateExpired:
+                  value:
+                    error: the store's A1 certificate has expired; renew it before turning the store on
+                    code: CERTIFICATE_STILL_EXPIRED
+                certificateNotChecked:
+                  value:
+                    error: the store's A1 certificate could not be checked; try again later
+                    code: CERTIFICATE_CHECK_FAILED
+                invalidStatus:
+                  value:
+                    error: 'Parameter status must be within ["ENABLED", "DISABLED"]'
+                    code: INVALID_PARAMETER
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
   /store:
     patch:
       tags:
@@ -1612,6 +1735,25 @@ paths:
       security: []
 components:
   schemas:
+    StoreStatus:
+      type: object
+      required: [id, status, operating]
+      properties:
+        id:
+          type: integer
+          description: Id of the store.
+          example: 4821
+        status:
+          type: string
+          enum: [ENABLED, DISABLED]
+          description: Whether the store is turned on.
+          example: ENABLED
+        operating:
+          type: boolean
+          description: |
+            `true` when the store is on and its account is active with Cubbo. While it is `false`, new orders wait.
+            It can be `false` for an `ENABLED` store when its account is not active yet.
+          example: true
     UnauthorizedError:
       type: object
       description: Body of every 401 response

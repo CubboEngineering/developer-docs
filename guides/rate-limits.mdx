@@ -8,6 +8,7 @@ Limits apply per API account (`client_id`), not per IP address, so rotating IPs 
 | Scope | Limit |
 |---|---|
 | `POST /v1/auth/token` | 60 requests per minute per `client_id` |
+| `POST /v1/stores/{id}/change-status` | 60 requests per minute per `client_id`; they also count toward the limit below |
 | Every other `/v1/*` endpoint, combined | 600 requests per minute per `client_id` |
 
 A second, per-IP protection applies at the network edge to `POST /v1/auth/token`: more than 30 token requests

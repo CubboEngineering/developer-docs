@@ -8,6 +8,7 @@ Os limites se aplicam por conta de API (`client_id`), não por endereço IP, ent
 | Escopo | Limite |
 |---|---|
 | `POST /v1/auth/token` | 60 requisições por minuto por `client_id` |
+| `POST /v1/stores/{id}/change-status` | 60 requisições por minuto por `client_id`; elas também contam para o limite abaixo |
 | Todos os outros endpoints `/v1/*`, somados | 600 requisições por minuto por `client_id` |
 
 Uma segunda proteção, por IP, se aplica na borda da rede a `POST /v1/auth/token`: mais de 30 solicitações de token
