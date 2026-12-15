@@ -9588,7 +9588,7 @@ components:
           example: 200
         received_quantity:
           type: integer
-          description: Units received so far, damaged units included (excludes presale units not yet arrived).
+          description: Units received so far, damaged and lost units included (excludes presale units not yet arrived).
           example: 198
         damaged_quantity:
           type: integer
@@ -14358,7 +14358,8 @@ paths:
         - Duplicate protection works like `POST /orders`: 422 `ORDER_ALREADY_EXISTS` with the existing
           `order_id` in `context` for an `order_number` already used in the store, and 409
           `DUPLICATE_REQUEST_IN_FLIGHT` while another request for the same `order_number` is in progress.
-        - Track the order like any other with `GET /orders`; it reports its `order_type`.
+        - Track the order like any other with `GET /orders`. Order responses do not include `order_type`;
+          to list only your removals, filter `GET /orders` by `order_type`.
       security:
         - bearerAuth: []
       requestBody:
@@ -19436,10 +19437,15 @@ webhooks:
         - `products` carries, per product, the expected quantity, the quantity received so far and how
           many of the received units arrived damaged; `supplier_invoices` carries the supplier invoice
           numbers captured at reception. Both are omitted when `status` is `CANCELED`.
-        - `damaged_quantity` is part of `received_quantity`, so the units you can sell are
-          `received_quantity - damaged_quantity`. It keeps counting a damaged unit after a damaged-stock
-          removal takes it, so it does not drop between `IN_PUTAWAY` and `COMPLETED`. Units damaged later
-          in storage or on a return are not counted.
+        - `damaged_quantity` is part of `received_quantity`. `received_quantity` also counts units recorded
+          as lost, which the payload does not break out, so `received_quantity - damaged_quantity`
+          overstates the sellable units whenever any are lost. If your store is set up to record
+          units that never arrived as lost, `COMPLETED` turns the shortfall into lost units and reports
+          the expected quantity as `received_quantity`; only `IN_PUTAWAY` then shows what physically
+          arrived.
+        - `damaged_quantity` keeps counting a damaged unit after a damaged-stock removal takes it, so it
+          does not drop between `IN_PUTAWAY` and `COMPLETED`. Units damaged later in storage or on a
+          return are not counted.
         - `sell_ahead` is `true` for presale replenishments whose stock could be sold before arrival.
         - `sequence` is the timestamp of the transition in epoch milliseconds; retries keep it.
         - `X-Cubbo-Idempotency-Key` is deterministic (`replenishment:<id>:<status>:<integration>`).
