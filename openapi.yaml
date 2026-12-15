@@ -9431,6 +9431,7 @@ components:
         - replenishment_id
         - status
         - sell_ahead
+        - is_return
         - sequence
       properties:
         event:
@@ -9471,6 +9472,13 @@ components:
         sell_ahead:
           type: boolean
           description: Whether this is a presale replenishment whose stock can be sold before arrival.
+          example: false
+        is_return:
+          type: boolean
+          description: |
+            Whether the receipt is the reception of returned merchandise (customer return, package
+            returned by the carrier, unidentified return or bulk return). `false` for any other receipt.
+            Present on every event, `CANCELED` included. A return receipt carries `supplier_invoices: []`.
           example: false
         appointment_date:
           type:
@@ -19302,6 +19310,7 @@ webhooks:
               replenishment_id: 55010
               status: REQUESTED
               sell_ahead: false
+              is_return: false
               appointment_date: null
               products:
                 - product_code: "7501234567890"
@@ -19353,6 +19362,7 @@ webhooks:
               replenishment_id: 55010
               status: REQUESTED
               sell_ahead: false
+              is_return: false
               appointment_date: "2026-10-20"
               products:
                 - product_code: "7501234567890"
@@ -19384,6 +19394,10 @@ webhooks:
           `supplier_invoices` carries the supplier invoice numbers captured at reception. Both are omitted
           when `status` is `CANCELED`.
         - `sell_ahead` is `true` for presale replenishments whose stock could be sold before arrival.
+        - `is_return` is `true` when the receipt is the reception of returned merchandise (a customer
+          return, a package returned by the carrier, an unidentified return or a bulk return), and `false`
+          for any other receipt (a supplier receipt, a transfer). It is present on every event, `CANCELED`
+          included. A return receipt has no supplier invoice, so its `supplier_invoices` is `[]`.
         - `sequence` is the timestamp of the transition in epoch milliseconds; retries keep it.
         - `X-Cubbo-Idempotency-Key` is deterministic (`replenishment:<id>:<status>:<integration>`).
       parameters:
@@ -19410,6 +19424,7 @@ webhooks:
                   replenishment_id: 55010
                   status: COMPLETED
                   sell_ahead: false
+                  is_return: false
                   appointment_date: "2026-10-20"
                   products:
                     - product_code: "7501234567890"
@@ -19429,6 +19444,7 @@ webhooks:
                   replenishment_id: 55011
                   status: CANCELED
                   sell_ahead: false
+                  is_return: false
                   appointment_date: null
                   sequence: 1791500000000
       responses:
