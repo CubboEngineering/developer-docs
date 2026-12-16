@@ -7981,13 +7981,27 @@ components:
                 Null normally. Set when the account was provisioned but the data could not be copied onto the
                 store; contact Cubbo support.
               example: null
+        ncm_configurations_check:
+          $ref: "#/components/schemas/NcmConfigurationsCheck"
         ncm_configurations_warnings:
           $ref: "#/components/schemas/NcmConfigurationWarnings"
+    NcmConfigurationsCheck:
+      type: string
+      description: >-
+        What the NCM configuration check covered. Present, with `ncm_configurations_warnings`, whenever the
+        store has NCM configurations. An empty warning list means all clean only when this is `ok`.
+      enum:
+        - ok
+        - skipped_regime_unknown
+        - skipped_state_unknown
+        - skipped_regime_and_state_unknown
+        - error
+      example: ok
     NcmConfigurationWarnings:
       type: array
       description: >-
         NCM configurations that do not fit the store's tax regime or state, one entry per configuration and
-        reason. Present only when there is at least one.
+        reason. Present, possibly empty, whenever the store has NCM configurations.
       items:
         type: object
         required:
@@ -18407,8 +18421,9 @@ paths:
           created with `POST /stores` may already carry `send_email` values copied from its
           source store: include `send_email` in every purpose you send, or that purpose's NF-e
           email goes back to being sent.
-        - When the request changes `tax_regime` or `state`, the response can include
-          `ncm_configurations_warnings`, as described for `POST /store/fiscal-account`. Advisory only.
+        - When the request changes `tax_regime` or `state` and the store has NCM configurations,
+          the response includes `ncm_configurations_check` and `ncm_configurations_warnings`, as
+          described for `POST /store/fiscal-account`. Advisory only.
         - Unknown or non-editable fields (such as `account_id` or `store_type`) are silently
           ignored.
       security:
@@ -18435,6 +18450,8 @@ paths:
                   - $ref: "#/components/schemas/Store"
                   - type: object
                     properties:
+                      ncm_configurations_check:
+                        $ref: "#/components/schemas/NcmConfigurationsCheck"
                       ncm_configurations_warnings:
                         $ref: "#/components/schemas/NcmConfigurationWarnings"
               example:
@@ -18627,17 +18644,24 @@ paths:
         - The CNPJ (Cadastro Nacional da Pessoa Juridica, the Brazilian company tax id) is
           accepted with or without punctuation and stored on the store as digits only.
         - Provider credentials are never returned.
-        - `ncm_configurations_warnings` lists the store's NCM configurations that do not fit its
-          fiscal setup, so invoices using them would be rejected by SEFAZ. Two cases:
-          `tax_situation_not_valid_for_simples_nacional` (an ICMS tax situation that is not a
-          CSOSN on a Simples Nacional store), `tax_situation_not_valid_for_regime_normal` (a CSOSN
-          such as `102` on a Lucro Real / Lucro Presumido store; `300`, `400` and `500` are not
-          flagged, as they are also valid origin + CST codes) and `c_benef_not_for_store_state` (a `c_benef` benefit code of another state).
-          The usual cause is configurations copied in `POST /stores` from a model store of
-          another regime or state. It is a warning only: the account is provisioned anyway. Fix
-          the listed configurations before creating products with them. The key is absent when
-          there is nothing to report, and also when the check cannot be computed: the
-          provisioning never fails because of it.
+        - When the store has NCM configurations, the response always carries
+          `ncm_configurations_check` and `ncm_configurations_warnings`; a store without them gets
+          neither. `ncm_configurations_warnings` lists the configurations that do not fit the
+          store's fiscal setup, so invoices using them would be rejected by SEFAZ:
+          `tax_situation_not_valid_for_simples_nacional` (a sale or replenishment ICMS situation
+          that is not a CSOSN, or a symbolic-return situation other than `400`, on a Simples
+          Nacional store), `tax_situation_not_valid_for_regime_normal` (a CSOSN such as `102` in
+          a sale or replenishment situation, where `300`, `400` and `500` are not flagged as they
+          are also valid origin + CST codes, or a symbolic-return situation outside `40`, `41` and
+          `50`, on a Lucro Real / Lucro Presumido store) and `c_benef_not_for_store_state` (a
+          `c_benef` benefit code of another state).
+        - `ncm_configurations_check` says what was checked: an empty warning list means "all
+          clean" only when it is `ok`. `skipped_regime_unknown` / `skipped_state_unknown` /
+          `skipped_regime_and_state_unknown` mean the store had no recognized regime and/or no
+          state (for example when `fiscal_account.mirror_error` is set); `error` means the check
+          failed on Cubbo's side and the warnings list is empty.
+        - It is advisory only: the account is provisioned anyway. Fix the listed configurations
+          before creating products with them.
       security:
         - bearerAuth: []
       requestBody:
@@ -18782,12 +18806,13 @@ paths:
         - NCM configurations depend on the tax regime: Simples Nacional stores use CSOSN codes
           (for example `102`), the other regimes use CST codes (for example `00`). The new store's
           regime is only known when you call `POST /store/fiscal-account`, so keep one model store
-          per regime (and state, if you use `c_benef` codes) and copy from the one that matches
-          the new store. `ncm_configurations.source_store` in the response gives the model
+          per regime (and state, if you use `c_benef` codes) and always send its id in
+          `source_ncm_store_id`: without it the rules come from `source_store_id`, which may be of
+          another regime. `ncm_configurations.source_store` in the response gives the model
           store's `tax_regime` and `state`, so you can check it before provisioning. If the
           copied rules do not match the regime or state you then send,
           `POST /store/fiscal-account` (and `PATCH /store`, when it changes `tax_regime` or
-          `state`) returns `ncm_configurations_warnings`. ICMS rates per state are not checked.
+          `state`) lists them in `ncm_configurations_warnings`. ICMS rates per state are not checked.
         - The whole operation is transactional: on any validation failure nothing is created.
       security:
         - bearerAuth: []
