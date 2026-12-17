@@ -5545,7 +5545,8 @@ components:
               description: |
                 Units of the product that arrived damaged, as recorded at reception; the same count as the
                 replenishment webhook. Present only when the status is `RECEIVED`, `PROCESSING`,
-                `IN_PUTAWAY` or `COMPLETED`. 0 when none did; always 0 on return receipts.
+                `IN_PUTAWAY` or `COMPLETED`. 0 when none did. On the reception of a return, it counts the
+                units graded as damaged when the return was received.
               example: 2
     ReplenishmentSupplierInvoice:
       type: object
@@ -9763,8 +9764,8 @@ components:
         damaged_quantity:
           type: integer
           description: >-
-            Units of `received_quantity` that arrived damaged, as recorded at reception. 0 when none did;
-            always 0 on return receipts.
+            Units of `received_quantity` that arrived damaged, as recorded at reception (on the receipt of a
+            return, the units graded as damaged when it was received). 0 when none did.
           example: 3
     WebhookSupplierInvoice:
       type: object
@@ -15875,9 +15876,10 @@ paths:
         - `replenishment_products[].damaged_quantity` counts the units of the line that arrived damaged,
           the same number the replenishment webhook sends. It is present only when the status is
           `RECEIVED`, `PROCESSING`, `IN_PUTAWAY` or `COMPLETED`, and is `0` when none did. Only damage
-          recorded at reception counts: units damaged later in storage are left out, and return
-          receipts always report `0`. A damaged unit taken by a damaged-stock removal stays counted, even
-          after the removal ships and the unit leaves `received_quantity`.
+          recorded at reception counts: units damaged later in storage are left out. On the reception of
+          a return, the units graded as damaged when it is received count. A damaged unit taken by a
+          damaged-stock removal stays counted, even after the removal ships and the unit leaves
+          `received_quantity`.
         - `return` is filled only when the replenishment is the reception of a return (`is_return: true`).
       security:
         - bearerAuth: []
@@ -19834,9 +19836,9 @@ webhooks:
         - `damaged_quantity` keeps counting a damaged unit after a damaged-stock removal takes it, so it
           does not drop between `IN_PUTAWAY` and `COMPLETED`. Once that removal ships, the unit leaves
           `received_quantity` but stays in `damaged_quantity`.
-        - Only damage recorded at reception is counted. Units damaged later in storage are not, and
-          neither are units graded as damaged when a return is received: return receipts always report
-          `damaged_quantity: 0`.
+        - Only damage recorded at reception is counted. Units damaged later in storage are not. On the
+          receipt of a return, the units graded as damaged when the return is received are counted, and
+          they stay counted if they are later moved out of the store.
         - `sell_ahead` is `true` for presale replenishments whose stock could be sold before arrival.
         - `sequence` is the timestamp of the transition in epoch milliseconds; retries keep it.
         - `X-Cubbo-Idempotency-Key` is deterministic (`replenishment:<id>:<status>:<integration>`).
