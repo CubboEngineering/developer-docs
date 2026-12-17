@@ -19275,8 +19275,16 @@ paths:
                     - ENABLED
                     - DISABLED
                   description: "`DISABLED` turns the store off, `ENABLED` turns it back on."
+                note:
+                  type: string
+                  maxLength: 500
+                  description: >-
+                    Optional. Why you are changing the status. It is saved in the store's history, which your
+                    team sees in the Cubbo app and Cubbo can read, unless the store already has the status you
+                    send. Do not include personal data.
             example:
               status: DISABLED
+              note: Stocktaking until Monday
       responses:
         "200":
           description: The store's status after the call
@@ -19347,6 +19355,10 @@ paths:
                 invalidStatus:
                   value:
                     error: Parameter status must be within ["ENABLED", "DISABLED"]
+                    code: INVALID_PARAMETER
+                invalidNote:
+                  value:
+                    error: Parameter note takes at most 500 characters of text
                     code: INVALID_PARAMETER
         "429":
           $ref: "#/components/responses/TooManyRequests"
