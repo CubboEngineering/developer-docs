@@ -179,9 +179,10 @@ paths:
         - `replenishment_products[].damaged_quantity` counts the units of the line that arrived damaged,
           the same number the replenishment webhook sends. It is present only when the status is
           `RECEIVED`, `PROCESSING`, `IN_PUTAWAY` or `COMPLETED`, and is `0` when none did. Only damage
-          recorded at reception counts: units damaged later in storage are left out, and return
-          receipts always report `0`. A damaged unit taken by a damaged-stock removal stays counted, even
-          after the removal ships and the unit leaves `received_quantity`.
+          recorded at reception counts: units damaged later in storage are left out. On the reception of
+          a return, the units graded as damaged when it is received count. A damaged unit taken by a
+          damaged-stock removal stays counted, even after the removal ships and the unit leaves
+          `received_quantity`.
         - `return` is filled only when the replenishment is the reception of a return (`is_return: true`).
       security:
         - bearerAuth: []
@@ -870,7 +871,8 @@ components:
               description: |
                 Units of the product that arrived damaged, as recorded at reception; the same count as the
                 replenishment webhook. Present only when the status is `RECEIVED`, `PROCESSING`,
-                `IN_PUTAWAY` or `COMPLETED`. 0 when none did; always 0 on return receipts.
+                `IN_PUTAWAY` or `COMPLETED`. 0 when none did. On the reception of a return, it counts the
+                units graded as damaged when the return was received.
               example: 2
 
     ReplenishmentSupplierInvoice:
