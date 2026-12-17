@@ -789,7 +789,9 @@ components:
           example: 3401.11.90
         is_packageless:
           type: boolean
-          description: Ships without additional packaging.
+          description: >-
+            Ships without additional packaging. When true, `weight`, `length`, `width` and `height` are
+            required.
           default: false
           example: false
         has_imei:
@@ -1009,7 +1011,9 @@ components:
           example: 180
         is_packageless:
           type: boolean
-          description: Ships without additional packaging. Not allowed on a non-scannable product.
+          description: >-
+            Ships without additional packaging. Not allowed on a non-scannable product. Turning it on needs
+            `weight`, `length`, `width` and `height`, sent or already stored.
           example: false
         has_imei:
           type: boolean
@@ -14879,6 +14883,10 @@ paths:
         - **Dimensions.** `length`, `width` and `height` must be between 0.01 and 999999.99; `dimension_unit`
         defaults to `cm`.
 
+        - **Pre-packed products.** `is_packageless: true` marks a product that ships in its own box, so
+        `weight`, `length`, `width` and `height` are required and must be greater than 0. Otherwise the
+        request is rejected with 422 and the error names what is missing.
+
         - **Dropshipping.** `is_dropshipping: true` marks a product that Cubbo does not stock. It cannot be
         combined with `has_variants`.
 
@@ -15119,6 +15127,11 @@ paths:
                 freshnessRequired:
                   value:
                     error: "Validation failed: Freshness Freshness must be setted for expirable products."
+                packagelessDataRequired:
+                  value:
+                    error: >-
+                      Validation failed: Pre-packed products need their weight and dimensions. Missing:
+                      length, width, height.
                 ncmNotConfigured:
                   value:
                     error: NCM 34011190 not configured for this store
@@ -15193,6 +15206,10 @@ paths:
         - The same rules as the Cubbo app apply: `has_expiration` needs a `freshness` greater than 0; a
         product that ends non-scannable needs an image and cannot be packageless, have IMEI or require unit
         codes; `tax_code` must be configured for the store.
+
+        - Turning `is_packageless` on needs the product to end with `weight`, `length`, `width` and `height`
+        greater than 0, sent in the same request or already stored. Otherwise the response is 422
+        `PACKAGELESS_DATA_REQUIRED`. A product that already was packageless can still be updated without them.
 
         - Brazil: `origin`, `extipi` and `fci_key` are accepted only on Brazilian stores (`extipi` and
         `fci_key` only with external invoicing), `origin` only for scannable products, and `is_scannable`
@@ -15391,6 +15408,10 @@ paths:
                   value:
                     error: Freshness must be setted for expirable products.
                     code: FRESHNESS_REQUIRED
+                packagelessDataRequired:
+                  value:
+                    error: "Pre-packed products need their weight and dimensions. Missing: length, width, height."
+                    code: PACKAGELESS_DATA_REQUIRED
                 imageRequired:
                   value:
                     error: Non-scannable products must have an image.
