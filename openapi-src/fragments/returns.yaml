@@ -610,8 +610,11 @@ paths:
           no unit code answers 422 `NO_RECEIVED_UNIT_CODES`.
         - A device still being put away in the warehouse answers 422 `RETURNED_UNIT_NOT_PUT_AWAY`: retry
           once it is put away. Nothing changes meanwhile.
-        - A device that came back damaged, is on hold, or is no longer available to be picked in the
-          warehouse cannot be sent back: 422 `RETURNED_UNIT_NOT_SHIPPABLE`, and nothing changes.
+        - If your store moves returned devices to an after-sales store, a device the warehouse held for
+          that move is released and sent back to the customer instead, and it is never moved.
+        - A device that came back damaged, is on hold for any other reason, or was already taken by
+          another order cannot be sent back: 422 `RETURNED_UNIT_NOT_SHIPPABLE`, and nothing changes.
+          When another order took it, the error message names that order.
         - One decision per return. A second call, or accepting or rejecting the exchange afterwards,
           answers 422 `RETURN_ALREADY_HAS_ORDER`.
         - Afterwards `GET /returns/{return_id}` shows `resolution: returned_to_customer` and the order in
@@ -695,7 +698,7 @@ paths:
                 unitNotPutAway:
                   value: {error: "return 98766 has a received unit not put away yet", code: RETURNED_UNIT_NOT_PUT_AWAY}
                 unitNotShippable:
-                  value: {error: "return 98766 has a received unit that cannot go back to the customer", code: RETURNED_UNIT_NOT_SHIPPABLE}
+                  value: {error: "return 98766 has a received unit that cannot go back to the customer: it is on order 1001", code: RETURNED_UNIT_NOT_SHIPPABLE}
                 noIntegration:
                   value: {error: "Channel integration for openapi not found, contact support.", code: CHANNEL_INTEGRATION_NOT_FOUND}
         '500': {$ref: '#/components/responses/InternalServerError'}
