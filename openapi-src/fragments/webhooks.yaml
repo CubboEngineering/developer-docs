@@ -159,9 +159,10 @@ webhooks:
         box onto the carrier's truck. It comes after `orderFulfilled`: the order is already `shipped`, so
         this event, not a status change, is the signal that the order left the warehouse.
 
-        - This event is off by default. Cubbo enables it per integration, and only on an integration that
-          already receives order webhooks. Before you ask for it, make sure your endpoint accepts it: any
-          4xx response is permanent and not retried, so the event is lost.
+        - Every integration with the orders webhook turned on receives this event, at the same URL as
+          `orderUpdated`. There is nothing to enable. If your endpoint does not handle it, answer `2xx` and
+          ignore it: a 4xx response other than 429 is permanent and not retried, so the event is lost. A 429
+          or 5xx response is retried like any other order event.
         - It is sent only for orders whose boxes are loaded through Cubbo's warehouse dispatch. Orders a
           carrier collects without that step do not get it.
         - Later boxes of the same order send nothing, even when they leave on a later truck.

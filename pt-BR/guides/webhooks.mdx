@@ -12,7 +12,7 @@ de consultar periodicamente os endpoints de listagem.
 |---|---|---|
 | `orderUpdated` | Pedidos | O pedido é criado ou muda de status: processamento, retenção e liberação, separação, cancelamento, devoluções. |
 | `orderFulfilled` | Pedidos | As etiquetas são geradas e o pedido sai do armazém. |
-| `orderDispatched` | Pedidos | O armazém carrega a primeira caixa do pedido no caminhão da transportadora. Desativado por padrão: a Cubbo o ativa por integração. |
+| `orderDispatched` | Pedidos | O armazém carrega a primeira caixa do pedido no caminhão da transportadora. Enviado a toda integração com o webhook de pedidos ativado. Responda `2xx` mesmo que não o use. |
 | `shippingUpdated` | Pedidos | A transportadora informa um novo status de rastreamento para um pacote. Pedidos com vários pacotes enviam um evento por pacote. |
 | `inventoryMovement` | Inventário | O estoque disponível muda para um ou mais produtos. O payload é um retrato do estoque atual, não uma diferença. |
 | `replenishmentCreated` | Recebimentos | Um recebimento (replenishment) é criado. |

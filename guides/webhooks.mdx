@@ -12,7 +12,7 @@ of polling list endpoints.
 |---|---|---|
 | `orderUpdated` | Orders | The order is created or changes status: processing, hold and unhold, picking, cancelation, returns. |
 | `orderFulfilled` | Orders | Labels are generated and the order leaves the warehouse. |
-| `orderDispatched` | Orders | The warehouse loads the order's first box onto the carrier's truck. Off by default: Cubbo enables it per integration. |
+| `orderDispatched` | Orders | The warehouse loads the order's first box onto the carrier's truck. Sent to every integration with the orders webhook on. Answer `2xx` even if you do not use it. |
 | `shippingUpdated` | Orders | The carrier reports a new tracking status for a package. Multi-package orders send one event per package. |
 | `inventoryMovement` | Inventory | Available stock changes for one or more products. The payload is a snapshot of current stock, not a delta. |
 | `replenishmentCreated` | Replenishments | A replenishment is created. |

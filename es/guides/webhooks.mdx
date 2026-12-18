@@ -12,7 +12,7 @@ de consultar periódicamente los endpoints de listado.
 |---|---|---|
 | `orderUpdated` | Órdenes | La orden se crea o cambia de estado: procesamiento, pausa y reanudación, surtido, cancelación, devoluciones. |
 | `orderFulfilled` | Órdenes | Se generan las guías de envío y la orden sale del almacén. |
-| `orderDispatched` | Órdenes | El almacén sube la primera caja de la orden al camión de la paquetería. Desactivado por defecto: Cubbo lo activa por integración. |
+| `orderDispatched` | Órdenes | El almacén sube la primera caja de la orden al camión de la paquetería. Se envía a toda integración con el webhook de órdenes activado. Responde `2xx` aunque no lo uses. |
 | `shippingUpdated` | Órdenes | La paquetería reporta un nuevo estado de rastreo para un paquete. Las órdenes con varios paquetes envían un evento por paquete. |
 | `inventoryMovement` | Inventario | Cambia el stock disponible de uno o más productos. El payload es una foto del stock actual, no una diferencia. |
 | `replenishmentCreated` | Reabastecimientos | Se crea un reabastecimiento (replenishment). |
