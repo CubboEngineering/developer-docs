@@ -612,9 +612,11 @@ paths:
           once it is put away. Nothing changes meanwhile.
         - If your store moves returned devices to an after-sales store, a device the warehouse held for
           that move is released and sent back to the customer instead, and it is never moved.
-        - A device that came back damaged, is on hold for any other reason, or was already taken by
-          another order cannot be sent back: 422 `RETURNED_UNIT_NOT_SHIPPABLE`, and nothing changes.
-          When another order took it, the error message names that order.
+        - A device the warehouse found damaged at check-in is sent back as it is, from the damaged
+          area. If that order is cancelled, the device goes back to damaged stock.
+        - A device on hold for any other reason, or already taken by another order, cannot be sent
+          back: 422 `RETURNED_UNIT_NOT_SHIPPABLE`, and nothing changes. When another order took it,
+          the error message names that order.
         - One decision per return. A second call, or accepting or rejecting the exchange afterwards,
           answers 422 `RETURN_ALREADY_HAS_ORDER`.
         - Afterwards `GET /returns/{return_id}` shows `resolution: returned_to_customer` and the order in
