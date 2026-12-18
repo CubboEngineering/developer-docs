@@ -12,6 +12,7 @@ of polling list endpoints.
 |---|---|---|
 | `orderUpdated` | Orders | The order is created or changes status: processing, hold and unhold, picking, cancelation, returns. |
 | `orderFulfilled` | Orders | Labels are generated and the order leaves the warehouse. |
+| `orderDispatched` | Orders | The warehouse loads the order's first box onto the carrier's truck. Sent to every integration with the orders webhook on. Answer `2xx` even if you do not use it. |
 | `shippingUpdated` | Orders | The carrier reports a new tracking status for a package. Multi-package orders send one event per package. |
 | `inventoryMovement` | Inventory | Available stock changes for one or more products. The payload is a snapshot of current stock, not a delta. |
 | `replenishmentCreated` | Replenishments | A replenishment is created. |
@@ -65,7 +66,7 @@ Answer `2xx` within 10 seconds. Accept this ping even though it is unsigned, or 
 | `isa` | Issued-at time, Unix seconds. |
 | `exp` | Expiration time, Unix seconds. Always `isa` plus 300. |
 | `X-Cubbo-Hmac-SHA256` | Signature, 64 lowercase hex characters. |
-| `X-Cubbo-Idempotency-Key` | Stable key for deduplication. Sent on `shippingUpdated`, `inventoryMovement`, replenishment and return events. |
+| `X-Cubbo-Idempotency-Key` | Stable key for deduplication. Sent on `orderDispatched`, `shippingUpdated`, `inventoryMovement`, replenishment and return events. |
 | `Authorization` | `Bearer <token>`, only when OAuth is configured for your endpoint. |
 
 Static headers configured for your integration are added as well.
@@ -173,6 +174,7 @@ Retries resend the same body, but with a new message ID, `isa`, `exp` and signat
 | Event | Deduplicate on |
 |---|---|
 | `orderUpdated`, `orderFulfilled` | `id`, `status` and `updated_at` together. |
+| `orderDispatched` | `X-Cubbo-Idempotency-Key`. |
 | `shippingUpdated` | `X-Cubbo-Idempotency-Key`. When it is absent, use `order_number` and `status`. |
 | `inventoryMovement` | `X-Cubbo-Idempotency-Key`. Also skip any event whose `sequence` is not greater than the last one you processed for that store. |
 | `replenishmentCreated`, `replenishmentScheduled`, `replenishmentStatus` | `X-Cubbo-Idempotency-Key`. |

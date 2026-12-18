@@ -149,6 +149,67 @@ webhooks:
             response is retried; any other 4xx response is treated as a permanent rejection and is not
             retried.
 
+  orderDispatched:
+    post:
+      tags: [Order webhooks]
+      summary: Order loaded onto the carrier's truck
+      operationId: webhookOrderDispatched
+      description: |
+        Cubbo sends this event to your order webhook URL once per order, when the warehouse loads its first
+        box onto the carrier's truck. It comes after `orderFulfilled`: the order is already `shipped`, so
+        this event, not a status change, is the signal that the order left the warehouse.
+
+        - Every integration with the orders webhook turned on receives this event, at the same URL as
+          `orderUpdated`. There is nothing to enable. If your endpoint does not handle it, answer `2xx` and
+          ignore it: a 4xx response other than 429 is permanent and not retried, so the event is lost. A 429
+          or 5xx response is retried like any other order event.
+        - It is sent only for orders whose boxes are loaded through Cubbo's warehouse dispatch. Orders a
+          carrier collects without that step do not get it.
+        - Later boxes of the same order send nothing, even when they leave on a later truck.
+        - Once sent, it is not withdrawn: if the box is taken off the truck afterwards, no other event
+          follows.
+        - The body looks like an `orderUpdated` with `status: shipped`. Tell them apart with the
+          `X-Webhook-Event` header or the body's `event` field.
+        - `tracking_number` is the tracking number of the box loaded, the same value `orderFulfilled`
+          sends for it.
+        - `channel_integration_id`, `channel_order_id` and `subchannel_name` are added when the "include
+          channel details in webhooks" setting is enabled for your store by Cubbo.
+        - `channel_name`, `channel_order_id` and any extra fields enabled for your integration by Cubbo are
+          added as on the other order events.
+        - The `X-Cubbo-Idempotency-Key` header is the same on every retry of the event.
+      parameters:
+        - $ref: '#/components/parameters/WebhookEventHeader'
+        - $ref: '#/components/parameters/WebhookMessageIdHeader'
+        - $ref: '#/components/parameters/WebhookSignatureHeader'
+        - $ref: '#/components/parameters/WebhookIssuedAtHeader'
+        - $ref: '#/components/parameters/WebhookExpiresAtHeader'
+        - $ref: '#/components/parameters/WebhookIdempotencyKeyHeader'
+        - $ref: '#/components/parameters/WebhookAuthorizationHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderDispatchedEvent'
+            example:
+              id: 987654
+              order_number: "ORD-0001"
+              order_type: SALE
+              is_b2b: false
+              status: shipped
+              store_id: 1234
+              carrier_name: "Estafeta"
+              tracking_number: "1234567890123456789012"
+              dispatched_at: "2026-10-12T18:05:00Z"
+              updated_at: "2026-10-12T18:05:02Z"
+              event: orderDispatched
+      responses:
+        '2XX':
+          description: |
+            Acknowledge receipt with any 2xx status. The response body is ignored. A 429 or any 5xx
+            response is retried; any other 4xx response is treated as a permanent rejection and is not
+            retried.
+
   shippingUpdated:
     post:
       tags: [Order webhooks]
@@ -751,7 +812,7 @@ components:
       in: header
       required: true
       description: |
-        Name of the event (`orderUpdated`, `orderFulfilled`, `shippingUpdated`, `inventoryMovement`,
+        Name of the event (`orderUpdated`, `orderFulfilled`, `orderDispatched`, `shippingUpdated`, `inventoryMovement`,
         `replenishmentStatus`, `replenishmentCreated`, `replenishmentScheduled`, `returnArrived`,
         `returnInspected`, `returnDivergence`, `returnRestocked`). Route on this header,
         not on the URL: all feeds can share one endpoint. Treat a request without this header as an order
@@ -761,6 +822,7 @@ components:
         enum:
           - orderUpdated
           - orderFulfilled
+          - orderDispatched
           - shippingUpdated
           - inventoryMovement
           - replenishmentStatus
@@ -816,8 +878,8 @@ components:
       in: header
       required: false
       description: |
-        Stable key for the event: identical on every retry of the same event. Sent on `shippingUpdated`
-        (carrier tracking events), `inventoryMovement`, the replenishment events and the return events. Not sent on
+        Stable key for the event: identical on every retry of the same event. Sent on `orderDispatched`,
+        `shippingUpdated` (carrier tracking events), `inventoryMovement`, the replenishment events and the return events. Not sent on
         `orderUpdated` or `orderFulfilled`. Store the keys you have processed and ignore repeats.
       schema:
         type: string
@@ -835,6 +897,67 @@ components:
       example: "Bearer eyJhbGciOi..."
 
   schemas:
+    OrderDispatchedEvent:
+      type: object
+      description: Payload of the `orderDispatched` event.
+      required: [id, order_number, order_type, is_b2b, status, store_id, carrier_name, tracking_number, dispatched_at, updated_at, event]
+      properties:
+        id:
+          type: integer
+          description: Cubbo order id.
+          example: 987654
+        order_number:
+          type: string
+          description: Your order number.
+          example: "ORD-0001"
+        order_type:
+          $ref: '#/components/schemas/OrderType'
+        is_b2b:
+          type: boolean
+          description: Whether the order is a B2B order.
+          example: false
+        status:
+          type: string
+          description: Order status when the box was loaded. Normally `shipped`.
+          example: shipped
+        store_id:
+          type: integer
+          description: Cubbo store id.
+          example: 1234
+        carrier_name:
+          type: [string, 'null']
+          description: Carrier that took the order.
+          example: "Estafeta"
+        tracking_number:
+          type: [string, 'null']
+          description: Tracking number of the box loaded onto the truck.
+          example: "1234567890123456789012"
+        dispatched_at:
+          type: string
+          format: date-time
+          description: When the box was loaded onto the truck, in UTC.
+          example: "2026-10-12T18:05:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: When the event was built, in UTC.
+          example: "2026-10-12T18:05:02Z"
+        event:
+          type: string
+          enum: [orderDispatched]
+          description: Name of the event, the same as the `X-Webhook-Event` header.
+        channel_integration_id:
+          type: [integer, 'null']
+          description: Sent only when the "include channel details in webhooks" setting is enabled for your store.
+        channel_order_id:
+          type: [string, 'null']
+          description: Order id in the sales channel.
+        subchannel_name:
+          type: [string, 'null']
+          description: Sent only when the "include channel details in webhooks" setting is enabled for your store.
+        channel_name:
+          type: string
+          description: Sales channel name, as on the other order events.
     OrderUpdatedEvent:
       type: object
       description: Payload of the `orderUpdated` event.
