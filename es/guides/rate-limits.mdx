@@ -8,6 +8,7 @@ Los límites se aplican por cuenta de API (`client_id`), no por dirección IP, a
 | Alcance | Límite |
 |---|---|
 | `POST /v1/auth/token` | 60 solicitudes por minuto por `client_id` |
+| `POST /v1/stores/{id}/change-status` | 60 solicitudes por minuto por `client_id`; también cuentan para el límite siguiente |
 | Todos los demás endpoints `/v1/*`, en conjunto | 600 solicitudes por minuto por `client_id` |
 
 Una segunda protección, por IP, se aplica en el borde de la red a `POST /v1/auth/token`: más de 30 solicitudes de token

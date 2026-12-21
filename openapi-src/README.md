@@ -5,7 +5,7 @@
 | File | Owns |
 |---|---|
 | `openapi.base.yaml` | `info`, `servers`, `tags`, security scheme, shared `Error` / `PaginationMeta` schemas and shared responses |
-| `fragments/orders-create.yaml` | `POST /orders`, `POST /orders/create-and-ship`, `POST /brazil/orders` |
+| `fragments/orders-create.yaml` | `POST /orders`, `POST /orders/create-and-ship`, `POST /orders/remove-stock`, `POST /brazil/orders` |
 | `fragments/orders-read.yaml` | `GET /orders`, `GET /orders/with-fields`, order shipping labels, order NF-e endpoints, the `Order` schema |
 | `fragments/orders-update.yaml` | `PUT`/`PATCH /orders/{id}`, hold, unhold, upload shipping documents, cancel, delete |
 | `fragments/inventory.yaml` | `/inventory`, `/products`, `/lots*`, `/reports/inventory-transactions` |

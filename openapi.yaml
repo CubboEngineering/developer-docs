@@ -2312,7 +2312,7 @@ components:
             tracking_number: TRACK123
     OrderCreateError:
       type: object
-      description: Error body of `POST /orders` and `POST /orders/create-and-ship`.
+      description: Error body of `POST /orders`, `POST /orders/create-and-ship` and `POST /orders/remove-stock`.
       required:
         - error
       properties:
@@ -2619,6 +2619,53 @@ components:
           type: string
           description: MIME type.
           example: application/pdf
+    RemoveStockOrderCreateRequest:
+      type: object
+      required:
+        - store_id
+        - order_number
+        - order_type
+        - products
+      properties:
+        store_id:
+          type: integer
+          description: Store the stock belongs to.
+          example: 1234
+        order_number:
+          type: string
+          description: Your identifier for the removal, unique per store.
+          example: REM-DMG-0001
+        order_type:
+          type: string
+          enum:
+            - REMOVE_STOCK
+            - REMOVE_DAMAGED_STOCK
+            - REMOVE_EXPIRED_STOCK
+            - REMOVE_LOST_STOCK
+          description: >-
+            Which stock the removal takes: sellable (`REMOVE_STOCK`, no availability check), damaged, expired
+            or already lost units.
+          example: REMOVE_DAMAGED_STOCK
+        products:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RemoveStockProductLine"
+    RemoveStockProductLine:
+      type: object
+      required:
+        - sku
+        - quantity
+      properties:
+        sku:
+          type: string
+          description: A SKU of the product in the store.
+          example: SKU-RED-M
+        quantity:
+          type: integer
+          minimum: 1
+          description: Units to remove.
+          example: 2
     BrazilOrderCreateRequest:
       type: object
       description: >-
@@ -5493,6 +5540,14 @@ components:
                 last. Empty when nothing has been received.
               items:
                 $ref: "#/components/schemas/ReplenishmentReceivedByInvoice"
+            damaged_quantity:
+              type: integer
+              description: |
+                Units of the product that arrived damaged, as recorded at reception; the same count as the
+                replenishment webhook. Present only when the status is `RECEIVED`, `PROCESSING`,
+                `IN_PUTAWAY` or `COMPLETED`. 0 when none did. On the reception of a return, it counts the
+                units graded as damaged when the return was received.
+              example: 2
     ReplenishmentSupplierInvoice:
       type: object
       description: A supplier invoice number captured during receiving.
@@ -7215,6 +7270,32 @@ components:
           description: Extra details, when available (for example the offending `sku`). Only sent by `POST /returns`.
           example:
             sku: SKU-RED-M
+    StoreStatus:
+      type: object
+      required:
+        - id
+        - status
+        - operating
+      properties:
+        id:
+          type: integer
+          description: Id of the store.
+          example: 4821
+        status:
+          type: string
+          enum:
+            - ENABLED
+            - DISABLED
+          description: Whether the store is turned on.
+          example: ENABLED
+        operating:
+          type: boolean
+          description: >
+            `true` when the store is on and its account is active with Cubbo. While it is `false`, new orders
+            wait.
+
+            It can be `false` for an `ENABLED` store when its account is not active yet.
+          example: true
     UnauthorizedError:
       type: object
       description: Body of every 401 response
@@ -7479,6 +7560,76 @@ components:
                   unique_code: SP1
             open_api_integration:
               $ref: "#/components/schemas/OpenApiIntegrationCredentials"
+            ncm_configurations:
+              $ref: "#/components/schemas/CopiedNcmConfigurations"
+    CopiedNcmConfigurations:
+      type: object
+      description: NCM configurations copied to the new store. Present only when `source_ncm_configuration_ids` was sent.
+      required:
+        - copied
+        - skipped
+        - source_store
+      properties:
+        source_store:
+          type: object
+          description: The store the configurations were copied from, with the regime and state its values belong to
+          required:
+            - id
+            - tax_regime
+            - state
+          properties:
+            id:
+              type: integer
+              example: 1240
+            tax_regime:
+              type:
+                - string
+                - "null"
+              example: SIMPLES_NACIONAL
+            state:
+              type:
+                - string
+                - "null"
+              example: MG
+        copied:
+          type: array
+          description: Configurations created on the new store
+          items:
+            type: object
+            required:
+              - id
+              - ncm
+              - source_ncm_configuration_id
+            properties:
+              id:
+                type: integer
+                description: Id of the new store's NCM configuration; usable as a product `tax_code`
+                example: 31002
+              ncm:
+                type: string
+                description: NCM code, 8 digits
+                example: "21069030"
+              source_ncm_configuration_id:
+                type: integer
+                description: Id of the configuration it was copied from
+                example: 20527
+        skipped:
+          type: array
+          description: >-
+            Configurations not copied because the new store already had that NCM. Always empty for a store
+            created in the same request; listed for completeness.
+          items:
+            type: object
+            required:
+              - source_ncm_configuration_id
+              - ncm
+            properties:
+              source_ncm_configuration_id:
+                type: integer
+                example: 20528
+              ncm:
+                type: string
+                example: "35061090"
     OpenApiIntegrationCredentials:
       type: object
       description: >-
@@ -7632,6 +7783,22 @@ components:
               - return_status
           example:
             - order_status
+        source_ncm_store_id:
+          type: integer
+          description: >-
+            Store to copy the NCM configurations from. Must belong to the same account as `source_store_id`.
+            Defaults to `source_store_id`. Requires `source_ncm_configuration_ids`.
+          example: 1240
+        source_ncm_configuration_ids:
+          type: array
+          description: >-
+            Ids of the NCM configurations to copy to the new store, all from the store named by
+            `source_ncm_store_id` (or the source store). Omitted means none are copied. At most 500.
+          items:
+            type: integer
+          example:
+            - 20527
+            - 20528
     StoreUpdateRequest:
       type: object
       description: Send only the fields to change. At least one must be present.
@@ -7869,6 +8036,57 @@ components:
                 Null normally. Set when the account was provisioned but the data could not be copied onto the
                 store; contact Cubbo support.
               example: null
+        ncm_configurations_check:
+          $ref: "#/components/schemas/NcmConfigurationsCheck"
+        ncm_configurations_warnings:
+          $ref: "#/components/schemas/NcmConfigurationWarnings"
+    NcmConfigurationsCheck:
+      type: string
+      description: >-
+        What the NCM configuration check covered. Present, with `ncm_configurations_warnings`, whenever the
+        store has NCM configurations. An empty warning list means all clean only when this is `ok`.
+      enum:
+        - ok
+        - skipped_regime_unknown
+        - skipped_state_unknown
+        - skipped_regime_and_state_unknown
+        - error
+      example: ok
+    NcmConfigurationWarnings:
+      type: array
+      description: >-
+        NCM configurations that do not fit the store's tax regime or state, one entry per configuration and
+        reason. Present, possibly empty, whenever the store has NCM configurations.
+      items:
+        type: object
+        required:
+          - id
+          - ncm
+          - columns
+          - reason
+        properties:
+          id:
+            type: integer
+            description: Id of the store's NCM configuration
+            example: 31002
+          ncm:
+            type: string
+            example: "21069030"
+          columns:
+            type: array
+            description: Fields of the configuration that cause the warning
+            items:
+              type: string
+            example:
+              - cfop_tax_situation
+              - cfop_tax_situation_other_state
+          reason:
+            type: string
+            enum:
+              - tax_situation_not_valid_for_simples_nacional
+              - tax_situation_not_valid_for_regime_normal
+              - c_benef_not_for_store_state
+            example: tax_situation_not_valid_for_simples_nacional
     DigitalCertificateRequest:
       type: object
       required:
@@ -8578,6 +8796,89 @@ components:
             - CNC_ORIGINAL_NOT_NATIONAL_SHIPPING
             - CNC_RATE_CARD_UNAVAILABLE
           example: CNC_INVALID_ORDER_STATUS
+    OrderDispatchedEvent:
+      type: object
+      description: Payload of the `orderDispatched` event.
+      required:
+        - id
+        - order_number
+        - order_type
+        - is_b2b
+        - status
+        - store_id
+        - carrier_name
+        - tracking_number
+        - dispatched_at
+        - updated_at
+        - event
+      properties:
+        id:
+          type: integer
+          description: Cubbo order id.
+          example: 987654
+        order_number:
+          type: string
+          description: Your order number.
+          example: ORD-0001
+        order_type:
+          $ref: "#/components/schemas/OrderType"
+        is_b2b:
+          type: boolean
+          description: Whether the order is a B2B order.
+          example: false
+        status:
+          type: string
+          description: Order status when the box was loaded. Normally `shipped`.
+          example: shipped
+        store_id:
+          type: integer
+          description: Cubbo store id.
+          example: 1234
+        carrier_name:
+          type:
+            - string
+            - "null"
+          description: Carrier that took the order.
+          example: Estafeta
+        tracking_number:
+          type:
+            - string
+            - "null"
+          description: Tracking number of the box loaded onto the truck.
+          example: "1234567890123456789012"
+        dispatched_at:
+          type: string
+          format: date-time
+          description: When the box was loaded onto the truck, in UTC.
+          example: "2026-10-12T18:05:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: When the event was built, in UTC.
+          example: "2026-10-12T18:05:02Z"
+        event:
+          type: string
+          enum:
+            - orderDispatched
+          description: Name of the event, the same as the `X-Webhook-Event` header.
+        channel_integration_id:
+          type:
+            - integer
+            - "null"
+          description: Sent only when the "include channel details in webhooks" setting is enabled for your store.
+        channel_order_id:
+          type:
+            - string
+            - "null"
+          description: Order id in the sales channel.
+        subchannel_name:
+          type:
+            - string
+            - "null"
+          description: Sent only when the "include channel details in webhooks" setting is enabled for your store.
+        channel_name:
+          type: string
+          description: Sales channel name, as on the other order events.
     OrderUpdatedEvent:
       type: object
       description: Payload of the `orderUpdated` event.
@@ -9405,6 +9706,7 @@ components:
         - replenishment_id
         - status
         - sell_ahead
+        - is_return
         - sequence
       properties:
         event:
@@ -9445,6 +9747,13 @@ components:
         sell_ahead:
           type: boolean
           description: Whether this is a presale replenishment whose stock can be sold before arrival.
+          example: false
+        is_return:
+          type: boolean
+          description: |
+            Whether the receipt is the reception of returned merchandise (customer return, package
+            returned by the carrier, unidentified return or bulk return). `false` for any other receipt.
+            Present on every event, `CANCELED` included. A return receipt carries `supplier_invoices: []`.
           example: false
         appointment_date:
           type:
@@ -9569,11 +9878,12 @@ components:
                 - replenishmentScheduled
     WebhookReplenishmentProduct:
       type: object
-      description: Expected and received quantity of one product in the replenishment.
+      description: Expected, received and damaged quantity of one product in the replenishment.
       required:
         - skus
         - expected_quantity
         - received_quantity
+        - damaged_quantity
       properties:
         product_code:
           type:
@@ -9594,8 +9904,14 @@ components:
           example: 200
         received_quantity:
           type: integer
-          description: Units received so far (excludes presale units not yet arrived).
+          description: Units received so far, damaged and lost units included (excludes presale units not yet arrived).
           example: 198
+        damaged_quantity:
+          type: integer
+          description: >-
+            Units of `received_quantity` that arrived damaged, as recorded at reception (on the receipt of a
+            return, the units graded as damaged when it was received). 0 when none did.
+          example: 3
     WebhookSupplierInvoice:
       type: object
       description: A supplier invoice captured at reception.
@@ -9911,17 +10227,23 @@ components:
       name: X-Webhook-Event
       in: header
       required: true
-      description: |
-        Name of the event (`orderUpdated`, `orderFulfilled`, `shippingUpdated`, `inventoryMovement`,
+      description: >
+        Name of the event (`orderUpdated`, `orderFulfilled`, `orderDispatched`, `shippingUpdated`,
+        `inventoryMovement`,
+
         `replenishmentStatus`, `replenishmentCreated`, `replenishmentScheduled`, `returnArrived`,
+
         `returnInspected`, `returnDivergence`, `returnRestocked`). Route on this header,
+
         not on the URL: all feeds can share one endpoint. Treat a request without this header as an order
+
         event.
       schema:
         type: string
         enum:
           - orderUpdated
           - orderFulfilled
+          - orderDispatched
           - shippingUpdated
           - inventoryMovement
           - replenishmentStatus
@@ -9977,10 +10299,10 @@ components:
       in: header
       required: false
       description: >
-        Stable key for the event: identical on every retry of the same event. Sent on `shippingUpdated`
+        Stable key for the event: identical on every retry of the same event. Sent on `orderDispatched`,
 
-        (carrier tracking events), `inventoryMovement`, the replenishment events and the return events. Not
-        sent on
+        `shippingUpdated` (carrier tracking events), `inventoryMovement`, the replenishment events and the
+        return events. Not sent on
 
         `orderUpdated` or `orderFulfilled`. Store the keys you have processed and ignore repeats.
       schema:
@@ -14332,6 +14654,165 @@ paths:
                     error: "Error al cancelar la orden: 123456, No se puede cancelar un envío con guía externa"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /orders/remove-stock:
+    post:
+      tags:
+        - Orders
+      operationId: createRemoveStockOrder
+      summary: Create a stock removal order
+      description: |
+        Creates a stock removal: stock that leaves the warehouse back to you, for example damaged units
+        you want returned. Use it for stores served from a warehouse outside Brazil; a Brazil store
+        creates removals through `POST /brazil/orders`, where the removal carries its NF-e.
+
+        A removal has no buyer and no carrier. Cubbo takes the recipient from the warehouse, the billing
+        data from your store and the shipping method from the warehouse's pickup method, so you send
+        only the order number, the type and the products. `shipping`, `billing` and shipping-method
+        fields are not part of this request.
+
+        - `order_type` is required and picks the stock the order takes:
+          - `REMOVE_STOCK`: sellable stock. There is no availability check: units the warehouse does not
+            have leave the order in backorder instead of answering an error.
+          - `REMOVE_DAMAGED_STOCK` / `REMOVE_EXPIRED_STOCK`: damaged or expired units in the warehouse.
+            Asking for more than it holds answers 422 `INSUFFICIENT_REMOVABLE_STOCK`, naming the
+            available quantity per SKU.
+          - `REMOVE_LOST_STOCK`: writes off units already recorded as lost. It is applied synchronously
+            and all-or-nothing, and the order comes back already `shipped`.
+        - `products` take `sku` and `quantity` (at least 1). Every SKU must exist in the store.
+        - Duplicate protection works like `POST /orders`: 422 `ORDER_ALREADY_EXISTS` with the existing
+          `order_id` in `context` for an `order_number` already used in the store, and 409
+          `DUPLICATE_REQUEST_IN_FLIGHT` while another request for the same `order_number` is in progress.
+        - Track the order like any other with `GET /orders`. Order responses do not include `order_type`;
+          to list only your removals, filter `GET /orders` by `order_type`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemoveStockOrderCreateRequest"
+            examples:
+              damaged:
+                summary: Return damaged units to you
+                value:
+                  store_id: 1234
+                  order_number: REM-DMG-0001
+                  order_type: REMOVE_DAMAGED_STOCK
+                  products:
+                    - sku: SKU-RED-M
+                      quantity: 2
+                    - sku: SKU-BLUE-L
+                      quantity: 1
+      responses:
+        "200":
+          description: >-
+            Order created. Same payload as `POST /orders`. A `REMOVE_LOST_STOCK` order is returned already in
+            status `shipped`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+              example:
+                id: 987660
+                store_id: 1234
+                order_number: REM-DMG-0001
+                status: initial
+                shipping_email: null
+                has_missing_info: false
+                missing_info: null
+                shipping_address_1: Av. Industria
+                order_lines:
+                  - id: 55510
+                    name: Red T-shirt M
+                    sku: SKU-RED-M
+                    quantity: 2
+                    generated: false
+                  - id: 55511
+                    name: Blue T-shirt L
+                    sku: SKU-BLUE-L
+                    quantity: 1
+                    generated: false
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/DuplicateRequestInFlight"
+        "422":
+          description: >-
+            Validation or business error, with the same body as `POST /orders`. An order that fails Cubbo's
+            order validation (for example a warehouse with no pickup shipping method) returns `{"errors":
+            [{field, code, additional_info}]}` instead.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/OrderCreateError"
+                  - $ref: "#/components/schemas/OrderFieldValidationError"
+              examples:
+                orderTypeMissing:
+                  value:
+                    error: Parameter order_type is required
+                    code: null
+                    context: null
+                invalidOrderType:
+                  value:
+                    error: >-
+                      Parameter order_type must be within ["REMOVE_STOCK", "REMOVE_DAMAGED_STOCK",
+                      "REMOVE_EXPIRED_STOCK", "REMOVE_LOST_STOCK"]
+                    code: null
+                    context: null
+                quantityTooLow:
+                  value:
+                    error: Parameter quantity cannot be less than 1
+                    code: null
+                    context: null
+                skuNotFound:
+                  value:
+                    error: skus SKU-UNKNOWN not found in Cubbo
+                    code: ""
+                    context: null
+                insufficientStock:
+                  summary: REMOVE_DAMAGED_STOCK / REMOVE_EXPIRED_STOCK asks for more than the warehouse holds
+                  value:
+                    error: "not enough DAMAGED stock in warehouse 7 -> SKU-RED-M: requested 3, 2 available"
+                    code: INSUFFICIENT_REMOVABLE_STOCK
+                    context: null
+                orderAlreadyExists:
+                  value:
+                    error: order with order_number REM-DMG-0001 already exists with id 987660
+                    code: ORDER_ALREADY_EXISTS
+                    context:
+                      order_id: 987660
+                brazilStore:
+                  value:
+                    error: store is from Brazil, use /brazil/orders endpoint
+                    code: ""
+                    context: null
+                storeWithoutWarehouse:
+                  value:
+                    error: store 1234 has no warehouse to remove stock from
+                    code: ""
+                    context: null
+                channelIntegrationNotFound:
+                  value:
+                    error: Channel integration for openapi not found, contact support.
+                    code: ""
+                    context: null
+                validationFailed:
+                  summary: Order failed field validation
+                  value:
+                    errors:
+                      - field: shipping_method
+                        code: MISSING_SHIPPING_METHOD
+                        additional_info: {}
+        "500":
+          description: Unexpected error (including an unknown `store_id`). Nothing was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: unexpected error
   /orders/shipping-status:
     post:
       tags:
@@ -15543,6 +16024,13 @@ paths:
         - `supplier_invoices` lists the distinct supplier invoice numbers captured for this replenishment
           (the fiscal record, kept even after the units are put away). `supplier_invoice_files` lists the
           documents uploaded during receiving as short-lived download links (valid for 15 minutes).
+        - `replenishment_products[].damaged_quantity` counts the units of the line that arrived damaged,
+          the same number the replenishment webhook sends. It is present only when the status is
+          `RECEIVED`, `PROCESSING`, `IN_PUTAWAY` or `COMPLETED`, and is `0` when none did. Only damage
+          recorded at reception counts: units damaged later in storage are left out. On the reception of
+          a return, the units graded as damaged when it is received count. A damaged unit taken by a
+          damaged-stock removal stays counted, even after the removal ships and the unit leaves
+          `received_quantity`.
         - `return` is filled only when the replenishment is the reception of a return (`is_return: true`).
       security:
         - bearerAuth: []
@@ -15602,6 +16090,7 @@ paths:
                         quantity: 20
                       - invoice_number: null
                         quantity: 10
+                    damaged_quantity: 2
                   - product_id: 9002
                     expected_quantity: 48
                     unit_value: null
@@ -15615,6 +16104,7 @@ paths:
                           sku: SKU-BOX-BLUE
                     received_quantity: 0
                     received_by_invoice: []
+                    damaged_quantity: 0
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -18312,6 +18802,9 @@ paths:
           created with `POST /stores` may already carry `send_email` values copied from its
           source store: include `send_email` in every purpose you send, or that purpose's NF-e
           email goes back to being sent.
+        - When the request changes `tax_regime` or `state` and the store has NCM configurations,
+          the response includes `ncm_configurations_check` and `ncm_configurations_warnings`, as
+          described for `POST /store/fiscal-account`. Advisory only.
         - Unknown or non-editable fields (such as `account_id` or `store_type`) are silently
           ignored.
       security:
@@ -18334,7 +18827,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Store"
+                allOf:
+                  - $ref: "#/components/schemas/Store"
+                  - type: object
+                    properties:
+                      ncm_configurations_check:
+                        $ref: "#/components/schemas/NcmConfigurationsCheck"
+                      ncm_configurations_warnings:
+                        $ref: "#/components/schemas/NcmConfigurationWarnings"
               example:
                 id: 4821
                 name: Partner Store SP
@@ -18525,6 +19025,24 @@ paths:
         - The CNPJ (Cadastro Nacional da Pessoa Juridica, the Brazilian company tax id) is
           accepted with or without punctuation and stored on the store as digits only.
         - Provider credentials are never returned.
+        - When the store has NCM configurations, the response always carries
+          `ncm_configurations_check` and `ncm_configurations_warnings`; a store without them gets
+          neither. `ncm_configurations_warnings` lists the configurations that do not fit the
+          store's fiscal setup, so invoices using them would be rejected by SEFAZ:
+          `tax_situation_not_valid_for_simples_nacional` (a sale or replenishment ICMS situation
+          that is not a CSOSN, or a symbolic-return situation other than `400`, on a Simples
+          Nacional store), `tax_situation_not_valid_for_regime_normal` (a CSOSN such as `102` in
+          a sale or replenishment situation, where `300`, `400` and `500` are not flagged as they
+          are also valid origin + CST codes, or a symbolic-return situation outside `40`, `41` and
+          `50`, on a Lucro Real / Lucro Presumido store) and `c_benef_not_for_store_state` (a
+          `c_benef` benefit code of another state).
+        - `ncm_configurations_check` says what was checked: an empty warning list means "all
+          clean" only when it is `ok`. `skipped_regime_unknown` / `skipped_state_unknown` /
+          `skipped_regime_and_state_unknown` mean the store had no recognized regime and/or no
+          state (for example when `fiscal_account.mirror_error` is set); `error` means the check
+          failed on Cubbo's side and the warnings list is empty.
+        - It is advisory only: the account is provisioned anyway. Fix the listed configurations
+          before creating products with them.
       security:
         - bearerAuth: []
       requestBody:
@@ -18658,6 +19176,24 @@ paths:
           and on invoices where the store is the recipient. When you omit it or send it blank, the
           source store's phone is copied; if the source store has none, the new store has none
           either. You can change it later with `PATCH /store`.
+        - Send `source_ncm_configuration_ids` to copy NCM configurations (the fiscal rules per NCM
+          code: CFOPs, ICMS/IPI/PIS/COFINS situations and rates, IBS/CBS) to the new store. They
+          are copied from the source store, or from `source_ncm_store_id` when you send it; that
+          store must belong to the same account. Every id must be an NCM configuration of that
+          store, otherwise nothing is created. At most 500 ids per request. All values are copied as they are, including
+          `ncm_validated`. The response lists the new ids in `ncm_configurations.copied`; use them
+          (or the NCM code) as `tax_code` when you create the store's products. Without
+          `source_ncm_configuration_ids` no NCM configuration is copied.
+        - NCM configurations depend on the tax regime: Simples Nacional stores use CSOSN codes
+          (for example `102`), the other regimes use CST codes (for example `00`). The new store's
+          regime is only known when you call `POST /store/fiscal-account`, so keep one model store
+          per regime (and state, if you use `c_benef` codes) and always send its id in
+          `source_ncm_store_id`: without it the rules come from `source_store_id`, which may be of
+          another regime. `ncm_configurations.source_store` in the response gives the model
+          store's `tax_regime` and `state`, so you can check it before provisioning. If the
+          copied rules do not match the regime or state you then send,
+          `POST /store/fiscal-account` (and `PATCH /store`, when it changes `tax_regime` or
+          `state`) lists them in `ncm_configurations_warnings`. ICMS rates per state are not checked.
         - The whole operation is transactional: on any validation failure nothing is created.
       security:
         - bearerAuth: []
@@ -18684,6 +19220,10 @@ paths:
                 - inventory_movement
                 - replenishment_status
                 - return_status
+              source_ncm_store_id: 1240
+              source_ncm_configuration_ids:
+                - 20527
+                - 20528
       responses:
         "201":
           description: >-
@@ -18743,6 +19283,19 @@ paths:
                     - return_status
                   webhook_consumer_secret: <webhook-secret-shown-once>
                   webhook_consumer_secret_reason: null
+                ncm_configurations:
+                  copied:
+                    - id: 31002
+                      ncm: "21069030"
+                      source_ncm_configuration_id: 20527
+                    - id: 31003
+                      ncm: "35061090"
+                      source_ncm_configuration_id: 20528
+                  skipped: []
+                  source_store:
+                    id: 1240
+                    tax_regime: SIMPLES_NACIONAL
+                    state: MG
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -18805,6 +19358,151 @@ paths:
                 noShippingGroupsFound:
                   value:
                     error: No shipping groups found on source store 1234 for the given ids
+                ncmStoreRequiresIds:
+                  value:
+                    error: source_ncm_store_id requires source_ncm_configuration_ids
+                ncmStoreNotInAccount:
+                  value:
+                    error: source_ncm_store_id 1240 not found in the source store's account
+                ncmConfigurationsNotFound:
+                  value:
+                    error: NCM configurations 99999 not found on store 1240
+                ncmConfigurationsTooMany:
+                  value:
+                    error: source_ncm_configuration_ids accepts at most 500 ids
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /stores/{id}/change-status:
+    post:
+      tags:
+        - Stores
+      operationId: changeStoreStatus
+      summary: Turn a store off or back on
+      description: >
+        Turns one store of your account off (`DISABLED`) or back on (`ENABLED`). Your credential can change
+        any store of
+
+        its account, not only the one it is bound to. The other stores of the account are not affected.
+
+
+        - While a store is off, its new orders are still received, but they wait: the warehouse does not start
+          them until you turn the store back on. Orders already being prepared are finished, and stock removal orders
+          are still processed. Turning a store off does not delete it.
+        - You can turn back on only a store that was turned off by you (through this endpoint or in the Cubbo
+        app) or
+          by an expired A1 certificate. A store that Cubbo turned off, for example for non-payment or because the
+          contract ended, can only be turned on by Cubbo: the call answers `NOT_DISABLED_BY_BRAND`.
+        - While Cubbo has your account turned off, none of its stores can be changed: the call answers
+          `ACCOUNT_DISABLED`.
+        - Brazil: a store that was turned off because its A1 certificate expired turns back on only once the
+        renewed
+          certificate is uploaded. Until then the call answers `CERTIFICATE_STILL_EXPIRED`.
+        - Sending the status the store already has changes nothing and answers `200`, so the call is safe to
+        repeat.
+          While your account is turned off it answers `ACCOUNT_DISABLED` instead.
+        - Limited to 60 requests per minute per credential.
+
+        - Read-only credentials cannot use this endpoint.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Id of the store. It must belong to your account.
+          schema:
+            type: integer
+            example: 4821
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - ENABLED
+                    - DISABLED
+                  description: "`DISABLED` turns the store off, `ENABLED` turns it back on."
+            example:
+              status: DISABLED
+      responses:
+        "200":
+          description: The store's status after the call
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreStatus"
+              examples:
+                turnedOff:
+                  summary: The store is off
+                  value:
+                    id: 4821
+                    status: DISABLED
+                    operating: false
+                turnedOn:
+                  summary: The store is on
+                  value:
+                    id: 4821
+                    status: ENABLED
+                    operating: true
+        "401":
+          description: Missing or invalid token, or a credential that cannot change stores
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedError"
+              examples:
+                invalidToken:
+                  value:
+                    error: Unauthorized
+                    message: invalid token
+                readOnly:
+                  value:
+                    error: Unauthorized
+                    message: this API key cannot turn stores off or on
+        "404":
+          description: No store of your account has this id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: store 4821 not found
+                code: STORE_NOT_FOUND
+        "422":
+          description: The status was not changed. `code` says why.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                turnedOffByCubbo:
+                  value:
+                    error: Cubbo turned this store off; only Cubbo can turn it back on
+                    code: NOT_DISABLED_BY_BRAND
+                accountOff:
+                  value:
+                    error: the store's account is turned off; contact Cubbo
+                    code: ACCOUNT_DISABLED
+                certificateExpired:
+                  value:
+                    error: the store's A1 certificate has expired; renew it before turning the store on
+                    code: CERTIFICATE_STILL_EXPIRED
+                certificateNotChecked:
+                  value:
+                    error: the store's A1 certificate could not be checked; try again later
+                    code: CERTIFICATE_CHECK_FAILED
+                invalidStatus:
+                  value:
+                    error: Parameter status must be within ["ENABLED", "DISABLED"]
+                    code: INVALID_PARAMETER
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
 webhooks:
@@ -18954,6 +19652,67 @@ webhooks:
               estimated_time_arrival: "2026-10-14T23:59:59Z"
               channel_name: openapi
               channel_order_id: SHOP-77421
+      responses:
+        2XX:
+          description: |
+            Acknowledge receipt with any 2xx status. The response body is ignored. A 429 or any 5xx
+            response is retried; any other 4xx response is treated as a permanent rejection and is not
+            retried.
+  orderDispatched:
+    post:
+      tags:
+        - Order webhooks
+      summary: Order loaded onto the carrier's truck
+      operationId: webhookOrderDispatched
+      description: |
+        Cubbo sends this event to your order webhook URL once per order, when the warehouse loads its first
+        box onto the carrier's truck. It comes after `orderFulfilled`: the order is already `shipped`, so
+        this event, not a status change, is the signal that the order left the warehouse.
+
+        - Every integration with the orders webhook turned on receives this event, at the same URL as
+          `orderUpdated`. There is nothing to enable. If your endpoint does not handle it, answer `2xx` and
+          ignore it: a 4xx response other than 429 is permanent and not retried, so the event is lost. A 429
+          or 5xx response is retried like any other order event.
+        - It is sent only for orders whose boxes are loaded through Cubbo's warehouse dispatch. Orders a
+          carrier collects without that step do not get it.
+        - Later boxes of the same order send nothing, even when they leave on a later truck.
+        - Once sent, it is not withdrawn: if the box is taken off the truck afterwards, no other event
+          follows.
+        - The body looks like an `orderUpdated` with `status: shipped`. Tell them apart with the
+          `X-Webhook-Event` header or the body's `event` field.
+        - `tracking_number` is the tracking number of the box loaded, the same value `orderFulfilled`
+          sends for it.
+        - `channel_integration_id`, `channel_order_id` and `subchannel_name` are added when the "include
+          channel details in webhooks" setting is enabled for your store by Cubbo.
+        - `channel_name`, `channel_order_id` and any extra fields enabled for your integration by Cubbo are
+          added as on the other order events.
+        - The `X-Cubbo-Idempotency-Key` header is the same on every retry of the event.
+      parameters:
+        - $ref: "#/components/parameters/WebhookEventHeader"
+        - $ref: "#/components/parameters/WebhookMessageIdHeader"
+        - $ref: "#/components/parameters/WebhookSignatureHeader"
+        - $ref: "#/components/parameters/WebhookIssuedAtHeader"
+        - $ref: "#/components/parameters/WebhookExpiresAtHeader"
+        - $ref: "#/components/parameters/WebhookIdempotencyKeyHeader"
+        - $ref: "#/components/parameters/WebhookAuthorizationHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderDispatchedEvent"
+            example:
+              id: 987654
+              order_number: ORD-0001
+              order_type: SALE
+              is_b2b: false
+              status: shipped
+              store_id: 1234
+              carrier_name: Estafeta
+              tracking_number: "1234567890123456789012"
+              dispatched_at: "2026-10-12T18:05:00Z"
+              updated_at: "2026-10-12T18:05:02Z"
+              event: orderDispatched
       responses:
         2XX:
           description: |
@@ -19197,6 +19956,7 @@ webhooks:
               replenishment_id: 55010
               status: REQUESTED
               sell_ahead: false
+              is_return: false
               appointment_date: null
               products:
                 - product_code: "7501234567890"
@@ -19204,6 +19964,7 @@ webhooks:
                     - SKU-RED-M
                   expected_quantity: 200
                   received_quantity: 0
+                  damaged_quantity: 0
               supplier_invoices: []
               sequence: 1791234567890
       responses:
@@ -19248,6 +20009,7 @@ webhooks:
               replenishment_id: 55010
               status: REQUESTED
               sell_ahead: false
+              is_return: false
               appointment_date: "2026-10-20"
               products:
                 - product_code: "7501234567890"
@@ -19255,6 +20017,7 @@ webhooks:
                     - SKU-RED-M
                   expected_quantity: 200
                   received_quantity: 0
+                  damaged_quantity: 0
               supplier_invoices: []
               sequence: 1791239000000
       responses:
@@ -19279,15 +20042,31 @@ webhooks:
         pre-arrival statuses) do not produce this event.
 
 
-        - `products` carries, per product, the expected quantity and the quantity received so far;
-          `supplier_invoices` carries the supplier invoice numbers captured at reception. Both are omitted
-          when `status` is `CANCELED`.
+        - `products` carries, per product, the expected quantity, the quantity received so far and how
+          many of the received units arrived damaged; `supplier_invoices` carries the supplier invoice
+          numbers captured at reception. Both are omitted when `status` is `CANCELED`.
+        - `damaged_quantity` is part of `received_quantity`. `received_quantity` also counts units recorded
+          as lost, which the payload does not break out, so `received_quantity - damaged_quantity`
+          overstates the sellable units whenever any are lost. If your store is set up to record
+          units that never arrived as lost, `COMPLETED` turns the shortfall into lost units and reports
+          the expected quantity as `received_quantity`; only `IN_PUTAWAY` then shows what physically
+          arrived.
+        - `damaged_quantity` keeps counting a damaged unit after a damaged-stock removal takes it, so it
+          does not drop between `IN_PUTAWAY` and `COMPLETED`. Once that removal ships, the unit leaves
+          `received_quantity` but stays in `damaged_quantity`.
+        - Only damage recorded at reception is counted. Units damaged later in storage are not. On the
+          receipt of a return, the units graded as damaged when the return is received are counted, and
+          they stay counted if they are later moved out of the store.
         - `sell_ahead` is `true` for presale replenishments whose stock could be sold before arrival.
 
         - `cancellation` is sent only when `status` is `CANCELED`, always with both keys. `reason` is
           `INVOICE_REJECTED` when SEFAZ rejected the remessa NF-e (`REPLENISHMENT_INVOICE`) that Cubbo
           issues when the replenishment is created, and `OTHER` for any other cancel. `invoice_error` holds
           SEFAZ's message for `INVOICE_REJECTED` and is `null` otherwise.
+        - `is_return` is `true` when the receipt is the reception of returned merchandise (a customer
+          return, a package returned by the carrier, an unidentified return or a bulk return), and `false`
+          for any other receipt (a supplier receipt, a transfer). It is present on every event, `CANCELED`
+          included. A return receipt has no supplier invoice, so its `supplier_invoices` is `[]`.
         - `sequence` is the timestamp of the transition in epoch milliseconds; retries keep it.
 
         - `X-Cubbo-Idempotency-Key` is deterministic (`replenishment:<id>:<status>:<integration>`). On
@@ -19350,6 +20129,7 @@ webhooks:
                   replenishment_id: 55010
                   status: COMPLETED
                   sell_ahead: false
+                  is_return: false
                   appointment_date: "2026-10-20"
                   products:
                     - product_code: "7501234567890"
@@ -19357,6 +20137,7 @@ webhooks:
                         - SKU-RED-M
                       expected_quantity: 200
                       received_quantity: 198
+                      damaged_quantity: 3
                   supplier_invoices:
                     - invoice_number: F-0001
                   sequence: 1792000000000
@@ -19369,6 +20150,7 @@ webhooks:
                   replenishment_id: 55011
                   status: CANCELED
                   sell_ahead: false
+                  is_return: false
                   appointment_date: null
                   cancellation:
                     reason: OTHER
@@ -19383,6 +20165,7 @@ webhooks:
                   replenishment_id: 55012
                   status: CANCELED
                   sell_ahead: false
+                  is_return: false
                   appointment_date: null
                   cancellation:
                     reason: INVOICE_REJECTED

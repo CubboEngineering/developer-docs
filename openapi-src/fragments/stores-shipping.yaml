@@ -132,6 +132,24 @@ paths:
           and on invoices where the store is the recipient. When you omit it or send it blank, the
           source store's phone is copied; if the source store has none, the new store has none
           either. You can change it later with `PATCH /store`.
+        - Send `source_ncm_configuration_ids` to copy NCM configurations (the fiscal rules per NCM
+          code: CFOPs, ICMS/IPI/PIS/COFINS situations and rates, IBS/CBS) to the new store. They
+          are copied from the source store, or from `source_ncm_store_id` when you send it; that
+          store must belong to the same account. Every id must be an NCM configuration of that
+          store, otherwise nothing is created. At most 500 ids per request. All values are copied as they are, including
+          `ncm_validated`. The response lists the new ids in `ncm_configurations.copied`; use them
+          (or the NCM code) as `tax_code` when you create the store's products. Without
+          `source_ncm_configuration_ids` no NCM configuration is copied.
+        - NCM configurations depend on the tax regime: Simples Nacional stores use CSOSN codes
+          (for example `102`), the other regimes use CST codes (for example `00`). The new store's
+          regime is only known when you call `POST /store/fiscal-account`, so keep one model store
+          per regime (and state, if you use `c_benef` codes) and always send its id in
+          `source_ncm_store_id`: without it the rules come from `source_store_id`, which may be of
+          another regime. `ncm_configurations.source_store` in the response gives the model
+          store's `tax_regime` and `state`, so you can check it before provisioning. If the
+          copied rules do not match the regime or state you then send,
+          `POST /store/fiscal-account` (and `PATCH /store`, when it changes `tax_regime` or
+          `state`) lists them in `ncm_configurations_warnings`. ICMS rates per state are not checked.
         - The whole operation is transactional: on any validation failure nothing is created.
       security:
         - bearerAuth: []
@@ -158,6 +176,10 @@ paths:
                 - inventory_movement
                 - replenishment_status
                 - return_status
+              source_ncm_store_id: 1240
+              source_ncm_configuration_ids:
+                - 20527
+                - 20528
       responses:
         "201":
           description: >-
@@ -217,6 +239,19 @@ paths:
                     - return_status
                   webhook_consumer_secret: <webhook-secret-shown-once>
                   webhook_consumer_secret_reason: null
+                ncm_configurations:
+                  copied:
+                    - id: 31002
+                      ncm: "21069030"
+                      source_ncm_configuration_id: 20527
+                    - id: 31003
+                      ncm: "35061090"
+                      source_ncm_configuration_id: 20528
+                  skipped: []
+                  source_store:
+                    id: 1240
+                    tax_regime: SIMPLES_NACIONAL
+                    state: MG
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -279,6 +314,141 @@ paths:
                 noShippingGroupsFound:
                   value:
                     error: No shipping groups found on source store 1234 for the given ids
+                ncmStoreRequiresIds:
+                  value:
+                    error: source_ncm_store_id requires source_ncm_configuration_ids
+                ncmStoreNotInAccount:
+                  value:
+                    error: source_ncm_store_id 1240 not found in the source store's account
+                ncmConfigurationsNotFound:
+                  value:
+                    error: NCM configurations 99999 not found on store 1240
+                ncmConfigurationsTooMany:
+                  value:
+                    error: source_ncm_configuration_ids accepts at most 500 ids
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /stores/{id}/change-status:
+    post:
+      tags:
+        - Stores
+      operationId: changeStoreStatus
+      summary: Turn a store off or back on
+      description: |
+        Turns one store of your account off (`DISABLED`) or back on (`ENABLED`). Your credential can change any store of
+        its account, not only the one it is bound to. The other stores of the account are not affected.
+
+        - While a store is off, its new orders are still received, but they wait: the warehouse does not start
+          them until you turn the store back on. Orders already being prepared are finished, and stock removal orders
+          are still processed. Turning a store off does not delete it.
+        - You can turn back on only a store that was turned off by you (through this endpoint or in the Cubbo app) or
+          by an expired A1 certificate. A store that Cubbo turned off, for example for non-payment or because the
+          contract ended, can only be turned on by Cubbo: the call answers `NOT_DISABLED_BY_BRAND`.
+        - While Cubbo has your account turned off, none of its stores can be changed: the call answers
+          `ACCOUNT_DISABLED`.
+        - Brazil: a store that was turned off because its A1 certificate expired turns back on only once the renewed
+          certificate is uploaded. Until then the call answers `CERTIFICATE_STILL_EXPIRED`.
+        - Sending the status the store already has changes nothing and answers `200`, so the call is safe to repeat.
+          While your account is turned off it answers `ACCOUNT_DISABLED` instead.
+        - Limited to 60 requests per minute per credential.
+        - Read-only credentials cannot use this endpoint.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Id of the store. It must belong to your account.
+          schema:
+            type: integer
+            example: 4821
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [ENABLED, DISABLED]
+                  description: "`DISABLED` turns the store off, `ENABLED` turns it back on."
+            example:
+              status: DISABLED
+      responses:
+        "200":
+          description: The store's status after the call
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreStatus"
+              examples:
+                turnedOff:
+                  summary: The store is off
+                  value:
+                    id: 4821
+                    status: DISABLED
+                    operating: false
+                turnedOn:
+                  summary: The store is on
+                  value:
+                    id: 4821
+                    status: ENABLED
+                    operating: true
+        "401":
+          description: Missing or invalid token, or a credential that cannot change stores
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnauthorizedError"
+              examples:
+                invalidToken:
+                  value:
+                    error: Unauthorized
+                    message: invalid token
+                readOnly:
+                  value:
+                    error: Unauthorized
+                    message: this API key cannot turn stores off or on
+        "404":
+          description: No store of your account has this id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: store 4821 not found
+                code: STORE_NOT_FOUND
+        "422":
+          description: The status was not changed. `code` says why.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                turnedOffByCubbo:
+                  value:
+                    error: Cubbo turned this store off; only Cubbo can turn it back on
+                    code: NOT_DISABLED_BY_BRAND
+                accountOff:
+                  value:
+                    error: the store's account is turned off; contact Cubbo
+                    code: ACCOUNT_DISABLED
+                certificateExpired:
+                  value:
+                    error: the store's A1 certificate has expired; renew it before turning the store on
+                    code: CERTIFICATE_STILL_EXPIRED
+                certificateNotChecked:
+                  value:
+                    error: the store's A1 certificate could not be checked; try again later
+                    code: CERTIFICATE_CHECK_FAILED
+                invalidStatus:
+                  value:
+                    error: 'Parameter status must be within ["ENABLED", "DISABLED"]'
+                    code: INVALID_PARAMETER
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalServerError"
   /store:
@@ -305,6 +475,9 @@ paths:
           created with `POST /stores` may already carry `send_email` values copied from its
           source store: include `send_email` in every purpose you send, or that purpose's NF-e
           email goes back to being sent.
+        - When the request changes `tax_regime` or `state` and the store has NCM configurations,
+          the response includes `ncm_configurations_check` and `ncm_configurations_warnings`, as
+          described for `POST /store/fiscal-account`. Advisory only.
         - Unknown or non-editable fields (such as `account_id` or `store_type`) are silently
           ignored.
       security:
@@ -327,7 +500,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Store"
+                allOf:
+                  - $ref: "#/components/schemas/Store"
+                  - type: object
+                    properties:
+                      ncm_configurations_check:
+                        $ref: "#/components/schemas/NcmConfigurationsCheck"
+                      ncm_configurations_warnings:
+                        $ref: "#/components/schemas/NcmConfigurationWarnings"
               example:
                 id: 4821
                 name: Partner Store SP
@@ -415,6 +595,24 @@ paths:
         - The CNPJ (Cadastro Nacional da Pessoa Juridica, the Brazilian company tax id) is
           accepted with or without punctuation and stored on the store as digits only.
         - Provider credentials are never returned.
+        - When the store has NCM configurations, the response always carries
+          `ncm_configurations_check` and `ncm_configurations_warnings`; a store without them gets
+          neither. `ncm_configurations_warnings` lists the configurations that do not fit the
+          store's fiscal setup, so invoices using them would be rejected by SEFAZ:
+          `tax_situation_not_valid_for_simples_nacional` (a sale or replenishment ICMS situation
+          that is not a CSOSN, or a symbolic-return situation other than `400`, on a Simples
+          Nacional store), `tax_situation_not_valid_for_regime_normal` (a CSOSN such as `102` in
+          a sale or replenishment situation, where `300`, `400` and `500` are not flagged as they
+          are also valid origin + CST codes, or a symbolic-return situation outside `40`, `41` and
+          `50`, on a Lucro Real / Lucro Presumido store) and `c_benef_not_for_store_state` (a
+          `c_benef` benefit code of another state).
+        - `ncm_configurations_check` says what was checked: an empty warning list means "all
+          clean" only when it is `ok`. `skipped_regime_unknown` / `skipped_state_unknown` /
+          `skipped_regime_and_state_unknown` mean the store had no recognized regime and/or no
+          state (for example when `fiscal_account.mirror_error` is set); `error` means the check
+          failed on Cubbo's side and the warnings list is empty.
+        - It is advisory only: the account is provisioned anyway. Fix the listed configurations
+          before creating products with them.
       security:
         - bearerAuth: []
       requestBody:
@@ -1612,6 +1810,25 @@ paths:
       security: []
 components:
   schemas:
+    StoreStatus:
+      type: object
+      required: [id, status, operating]
+      properties:
+        id:
+          type: integer
+          description: Id of the store.
+          example: 4821
+        status:
+          type: string
+          enum: [ENABLED, DISABLED]
+          description: Whether the store is turned on.
+          example: ENABLED
+        operating:
+          type: boolean
+          description: |
+            `true` when the store is on and its account is active with Cubbo. While it is `false`, new orders wait.
+            It can be `false` for an `ENABLED` store when its account is not active yet.
+          example: true
     UnauthorizedError:
       type: object
       description: Body of every 401 response
@@ -1876,6 +2093,78 @@ components:
                   unique_code: SP1
             open_api_integration:
               $ref: "#/components/schemas/OpenApiIntegrationCredentials"
+            ncm_configurations:
+              $ref: "#/components/schemas/CopiedNcmConfigurations"
+    CopiedNcmConfigurations:
+      type: object
+      description: >-
+        NCM configurations copied to the new store. Present only when `source_ncm_configuration_ids` was
+        sent.
+      required:
+        - copied
+        - skipped
+        - source_store
+      properties:
+        source_store:
+          type: object
+          description: The store the configurations were copied from, with the regime and state its values belong to
+          required:
+            - id
+            - tax_regime
+            - state
+          properties:
+            id:
+              type: integer
+              example: 1240
+            tax_regime:
+              type:
+                - string
+                - "null"
+              example: SIMPLES_NACIONAL
+            state:
+              type:
+                - string
+                - "null"
+              example: MG
+        copied:
+          type: array
+          description: Configurations created on the new store
+          items:
+            type: object
+            required:
+              - id
+              - ncm
+              - source_ncm_configuration_id
+            properties:
+              id:
+                type: integer
+                description: Id of the new store's NCM configuration; usable as a product `tax_code`
+                example: 31002
+              ncm:
+                type: string
+                description: NCM code, 8 digits
+                example: "21069030"
+              source_ncm_configuration_id:
+                type: integer
+                description: Id of the configuration it was copied from
+                example: 20527
+        skipped:
+          type: array
+          description: >-
+            Configurations not copied because the new store already had that NCM. Always empty for a store
+            created in the same request; listed for completeness.
+          items:
+            type: object
+            required:
+              - source_ncm_configuration_id
+              - ncm
+            properties:
+              source_ncm_configuration_id:
+                type: integer
+                example: 20528
+              ncm:
+                type: string
+                example: "35061090"
     OpenApiIntegrationCredentials:
       type: object
       description: >-
@@ -2029,6 +2318,22 @@ components:
               - return_status
           example:
             - order_status
+        source_ncm_store_id:
+          type: integer
+          description: >-
+            Store to copy the NCM configurations from. Must belong to the same account as `source_store_id`.
+            Defaults to `source_store_id`. Requires `source_ncm_configuration_ids`.
+          example: 1240
+        source_ncm_configuration_ids:
+          type: array
+          description: >-
+            Ids of the NCM configurations to copy to the new store, all from the store named by
+            `source_ncm_store_id` (or the source store). Omitted means none are copied. At most 500.
+          items:
+            type: integer
+          example:
+            - 20527
+            - 20528
     StoreUpdateRequest:
       type: object
       description: Send only the fields to change. At least one must be present.
@@ -2266,6 +2571,57 @@ components:
                 Null normally. Set when the account was provisioned but the data could not be copied onto the
                 store; contact Cubbo support.
               example: null
+        ncm_configurations_check:
+          $ref: "#/components/schemas/NcmConfigurationsCheck"
+        ncm_configurations_warnings:
+          $ref: "#/components/schemas/NcmConfigurationWarnings"
+    NcmConfigurationsCheck:
+      type: string
+      description: >-
+        What the NCM configuration check covered. Present, with `ncm_configurations_warnings`, whenever the
+        store has NCM configurations. An empty warning list means all clean only when this is `ok`.
+      enum:
+        - ok
+        - skipped_regime_unknown
+        - skipped_state_unknown
+        - skipped_regime_and_state_unknown
+        - error
+      example: ok
+    NcmConfigurationWarnings:
+      type: array
+      description: >-
+        NCM configurations that do not fit the store's tax regime or state, one entry per configuration
+        and reason. Present, possibly empty, whenever the store has NCM configurations.
+      items:
+        type: object
+        required:
+          - id
+          - ncm
+          - columns
+          - reason
+        properties:
+          id:
+            type: integer
+            description: Id of the store's NCM configuration
+            example: 31002
+          ncm:
+            type: string
+            example: "21069030"
+          columns:
+            type: array
+            description: Fields of the configuration that cause the warning
+            items:
+              type: string
+            example:
+              - cfop_tax_situation
+              - cfop_tax_situation_other_state
+          reason:
+            type: string
+            enum:
+              - tax_situation_not_valid_for_simples_nacional
+              - tax_situation_not_valid_for_regime_normal
+              - c_benef_not_for_store_state
+            example: tax_situation_not_valid_for_simples_nacional
     DigitalCertificateRequest:
       type: object
       required:
