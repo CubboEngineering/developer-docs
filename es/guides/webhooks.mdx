@@ -12,6 +12,7 @@ de consultar periódicamente los endpoints de listado.
 |---|---|---|
 | `orderUpdated` | Órdenes | La orden se crea o cambia de estado: procesamiento, pausa y reanudación, surtido, cancelación, devoluciones. |
 | `orderFulfilled` | Órdenes | Se generan las guías de envío y la orden sale del almacén. |
+| `orderDispatched` | Órdenes | El almacén sube la primera caja de la orden al camión de la paquetería. Se envía a toda integración con el webhook de órdenes activado. Responde `2xx` aunque no lo uses. |
 | `shippingUpdated` | Órdenes | La paquetería reporta un nuevo estado de rastreo para un paquete. Las órdenes con varios paquetes envían un evento por paquete. |
 | `inventoryMovement` | Inventario | Cambia el stock disponible de uno o más productos. El payload es una foto del stock actual, no una diferencia. |
 | `replenishmentCreated` | Reabastecimientos | Se crea un reabastecimiento (replenishment). |
@@ -65,7 +66,7 @@ Responde `2xx` en menos de 10 segundos. Acepta este ping aunque no esté firmado
 | `isa` | Hora de emisión, en segundos Unix. |
 | `exp` | Hora de expiración, en segundos Unix. Siempre es `isa` más 300. |
 | `X-Cubbo-Hmac-SHA256` | Firma, 64 caracteres hexadecimales en minúsculas. |
-| `X-Cubbo-Idempotency-Key` | Llave estable para deduplicar. Se envía en `shippingUpdated`, `inventoryMovement` y en los eventos de reabastecimiento y de devolución. |
+| `X-Cubbo-Idempotency-Key` | Llave estable para deduplicar. Se envía en `orderDispatched`, `shippingUpdated`, `inventoryMovement` y en los eventos de reabastecimiento y de devolución. |
 | `Authorization` | `Bearer <token>`, solo cuando OAuth está configurado para tu endpoint. |
 
 También se agregan los headers estáticos configurados para tu integración.
@@ -173,6 +174,7 @@ Los reintentos reenvían el mismo cuerpo, pero con un nuevo ID de mensaje, `isa`
 | Evento | Deduplica con base en |
 |---|---|
 | `orderUpdated`, `orderFulfilled` | `id`, `status` y `updated_at` en conjunto. |
+| `orderDispatched` | `X-Cubbo-Idempotency-Key`. |
 | `shippingUpdated` | `X-Cubbo-Idempotency-Key`. Cuando no viene, usa `order_number` y `status`. |
 | `inventoryMovement` | `X-Cubbo-Idempotency-Key`. Además, omite cualquier evento cuyo `sequence` no sea mayor que el último que procesaste para esa tienda. |
 | `replenishmentCreated`, `replenishmentScheduled`, `replenishmentStatus` | `X-Cubbo-Idempotency-Key`. |
