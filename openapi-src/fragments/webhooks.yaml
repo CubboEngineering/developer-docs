@@ -472,9 +472,9 @@ webhooks:
         - `damaged_quantity` keeps counting a damaged unit after a damaged-stock removal takes it, so it
           does not drop between `IN_PUTAWAY` and `COMPLETED`. Once that removal ships, the unit leaves
           `received_quantity` but stays in `damaged_quantity`.
-        - Only damage recorded at reception is counted. Units damaged later in storage are not, and
-          neither are units graded as damaged when a return is received: return receipts always report
-          `damaged_quantity: 0`.
+        - Only damage recorded at reception is counted. Units damaged later in storage are not. On the
+          receipt of a return, the units graded as damaged when the return is received are counted, and
+          they stay counted if they are later moved out of the store.
         - `sell_ahead` is `true` for presale replenishments whose stock could be sold before arrival.
         - `is_return` is `true` when the receipt is the reception of returned merchandise (a customer
           return, a package returned by the carrier, an unidentified return or a bulk return), and `false`
@@ -1636,7 +1636,7 @@ components:
           example: 198
         damaged_quantity:
           type: integer
-          description: Units of `received_quantity` that arrived damaged, as recorded at reception. 0 when none did; always 0 on return receipts.
+          description: Units of `received_quantity` that arrived damaged, as recorded at reception (on the receipt of a return, the units graded as damaged when it was received). 0 when none did.
           example: 3
 
     WebhookSupplierInvoice:
