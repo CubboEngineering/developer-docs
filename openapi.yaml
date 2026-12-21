@@ -2093,15 +2093,15 @@ components:
             $ref: "#/components/schemas/OrderShippingDocument"
     OrderShippingAddress:
       type: object
-      description: Recipient and delivery address.
+      description: >-
+        Recipient and delivery address. `address1`, `country`, `city` and `province` are required on every
+        order except a dedicated unit the client collects (`delivery_mode: dedicated_unit` with `transport:
+        external`), which has no delivery address; a request that needs them and omits them is refused with
+        422.
       required:
         - first_name
         - phone
         - email
-        - address1
-        - country
-        - city
-        - province
       properties:
         first_name:
           type: string
@@ -2122,7 +2122,7 @@ components:
           example: buyer@example.com
         address1:
           type: string
-          description: Street and number.
+          description: "Street and number. Required unless the order is a dedicated unit with `transport: external`."
           example: Av. Reforma 123
         address2:
           type: string
@@ -2142,21 +2142,25 @@ components:
           example: 4B
         country:
           type: string
-          description: Country as an ISO 3166-1 alpha-2 code (a full country name is also recognised).
+          description: >-
+            Country as an ISO 3166-1 alpha-2 code (a full country name is also recognised). Required unless
+            the order is a dedicated unit with `transport: external`, where it defaults to the warehouse's
+            country.
           example: MX
         city:
           type: string
-          description: City.
+          description: "City. Required unless the order is a dedicated unit with `transport: external`."
           example: Ciudad de México
         province:
           type: string
-          description: State or province.
+          description: "State or province. Required unless the order is a dedicated unit with `transport: external`."
           example: CDMX
         zip_code:
           type: string
           description: >-
-            Postal code. Required when the warehouse is in Mexico (`MISSING_ZIP_CODE` otherwise); optional for
-            Chile and Colombia. Used for carrier coverage.
+            Postal code. Required when the warehouse is in Mexico (`MISSING_ZIP_CODE` otherwise), except for a
+            dedicated unit with `transport: external`; optional for Chile and Colombia. Used for carrier
+            coverage.
           example: "06600"
         city_code:
           type: string
@@ -11758,6 +11762,21 @@ paths:
                   products:
                     - sku: SKU-RED-M
                       quantity: 1
+              dedicatedUnitCollected:
+                summary: B2B dedicated unit you collect at the warehouse (no delivery address)
+                value:
+                  store_id: 1234
+                  order_number: B2B-0001
+                  is_b2b: true
+                  delivery_mode: dedicated_unit
+                  transport: external
+                  shipping:
+                    first_name: Jaime
+                    phone: "5555555555"
+                    email: buyer@example.com
+                  products:
+                    - sku: SKU-RED-M
+                      quantity: 24
       responses:
         "200":
           description: >-
