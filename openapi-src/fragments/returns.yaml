@@ -727,14 +727,15 @@ paths:
       summary: List returns that still need an inbound NF-e (Brazil)
       description: |
         Brazil only. In Brazil, goods entering Cubbo's warehouse must be covered by an electronic
-        invoice (NF-e, *Nota Fiscal Eletrônica*). When a returned order is received and is being put
-        away, your store must issue the inbound NF-e for the return (and, when applicable, for the
-        stock re-entry) and attach it with `POST /returns/{return_id}/attach-invoice`. This endpoint
-        lists the returns of a store that are waiting for that document, newest first, so you can
-        poll it and issue the missing invoices.
+        invoice (NF-e, *Nota Fiscal Eletrônica*). Once a returned order is received (its stock is being
+        put away or the reception is already completed), your store must issue the inbound NF-e for the
+        return (and, when applicable, for the stock re-entry) and attach it with
+        `POST /returns/{return_id}/attach-invoice`. This endpoint lists the returns of a store that are
+        waiting for that document, newest first, so you can poll it and issue the missing invoices.
 
         A return is listed when all of the following hold:
-        - its received stock is being put away (the reception has reached the put-away stage),
+        - its reception is in the put-away stage or already completed (a reception where every unit
+          comes back damaged is completed straight away, without a put-away stage),
         - the original order has an approved sale (or donation) NF-e, whose access key is given in
           `related_sale_invoice` so you can reference it on the inbound invoice, and
         - it is still missing an approved, processing, contingency or pre-approved NF-e for either
@@ -836,8 +837,12 @@ paths:
           linked to the return's stock re-entry (`replenishment_id` in the awaiting-invoice list).
 
         Behaviors:
-        - The return's stock re-entry must be in the put-away stage (the same condition that lists
-          it under `GET /returns/awaiting-invoice`); otherwise 422.
+        - The return's stock re-entry must be in the put-away stage or completed (the same condition
+          that lists it under `GET /returns/awaiting-invoice`); otherwise 422.
+        - Only one NF-e per purpose: if the return already has an approved, processing, contingency or
+          pre-approved invoice for a `purpose` you send, the request is refused (422) and nothing is
+          created. The two purposes can still arrive in separate calls. An invoice that was cancelled
+          can be replaced.
         - If every `key` you send is already registered, nothing is created: Cubbo re-syncs the
           existing invoices and answers 200 with `new_invoice_ids: []` and the matched keys in
           `update_invoice_ids`.
@@ -905,8 +910,10 @@ paths:
                   value: {error: "only WEBMANIA is supported for now"}
                 returnNotFound:
                   value: {error: "Couldn't find Return with 'id'=98765"}
-                notInPutaway:
-                  value: {error: "replenishment id 77001 of return id 98765 is not in putaway status, status is RECEIVED"}
+                notReceivedYet:
+                  value: {error: "replenishment id 77001 of return id 98765 is not in a status that accepts an invoice, status is RECEIVED"}
+                alreadyInvoiced:
+                  value: {error: "return id 98765 already has an issued invoice for purposes: [\"RETURN_INVOICE\"]"}
                 duplicateIdentifiers:
                   value: {error: "duplicate invoice identifiers provided: [\"RET-98765-M\"]"}
                 duplicateKeys:
