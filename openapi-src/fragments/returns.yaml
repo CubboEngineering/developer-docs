@@ -179,10 +179,11 @@ paths:
           unit codes never carry that key.
         - `resolution` and `resolution_detail` say where an `EXCHANGE` stands or how it ended: pending
           (awaiting receipt, awaiting your inspection result, awaiting your decision), `replacement`,
-          `refund` or `cancelled`. They are null for every other return type.
+          `refund`, `returned_to_customer` or `cancelled`. They are null for every other return type.
         - `inspection` is the result your system recorded with `POST /returns/{return_id}/inspection`.
-        - `created_order` is the replacement order, and `invoices` lists the return's own NF-e and the
-          replacement's sale NF-e (Brazil), without the XML.
+        - `created_order` is the replacement order, or the order that sends the customer's own device
+          back (`resolution: returned_to_customer`). `invoices` lists the return's own NF-e and that
+          order's sale NF-e, if any (Brazil), without the XML.
         - A return that does not exist or does not belong to one of your stores answers 404.
       security:
         - bearerAuth: []
@@ -329,7 +330,8 @@ paths:
 
         Only a `PENDING` return of type `RETURNED_BY_CARRIER` can be decided; anything else answers
         422 `RETURN_NOT_DECIDABLE`. To decide an `EXCHANGE` return, use
-        `POST /returns/{return_id}/create-exchange-order` or `POST /returns/{return_id}/reject-exchange`.
+        `POST /returns/{return_id}/create-exchange-order`, `POST /returns/{return_id}/reject-exchange`
+        or, after a rejected inspection, `POST /returns/{return_id}/return-to-customer`.
         Your API credentials need the permission to resolve returns.
       security:
         - bearerAuth: []
@@ -532,6 +534,8 @@ paths:
         - The return must be of type `EXCHANGE`, already received (status `RECEIVED` or `REENTERED`),
           and without a replacement order.
         - A second call answers 422 `RETURN_NOT_EXCHANGE`, since the return is no longer an exchange.
+        - To send the customer's own device back instead of a refund, do not call this endpoint: call
+          `POST /returns/{return_id}/return-to-customer`, which is not possible after a rejection.
         - Afterwards `GET /returns/{return_id}` shows `resolution: refund`.
         - The request body is empty. Your API credentials need the permission to resolve returns.
       security:
@@ -613,12 +617,14 @@ paths:
         - If your store moves returned devices to an after-sales store, a device the warehouse held for
           that move is released and sent back to the customer instead, and it is never moved.
         - A device the warehouse found damaged at check-in is sent back as it is, from the damaged
-          area. If that order is cancelled, the device goes back to damaged stock.
-        - A device on hold for any other reason, or already taken by another order, cannot be sent
-          back: 422 `RETURNED_UNIT_NOT_SHIPPABLE`, and nothing changes. When another order took it,
-          the error message names that order.
-        - One decision per return. A second call, or accepting or rejecting the exchange afterwards,
-          answers 422 `RETURN_ALREADY_HAS_ORDER`.
+          area. If that order is cancelled before the device is picked, it goes back to damaged stock.
+        - A device on hold for any other reason, already taken by another order, or stored where it
+          cannot be picked cannot be sent back: 422 `RETURNED_UNIT_NOT_SHIPPABLE`, and nothing changes.
+          When another order took it, the error message names that order.
+        - One decision per return. A second call, or accepting the exchange, rejecting it or recording
+          an inspection afterwards, answers 422 `RETURN_ALREADY_HAS_ORDER`. If you already rejected the
+          exchange with `POST /returns/{return_id}/reject-exchange`, this call answers 422
+          `RETURN_NOT_EXCHANGE`: call only this endpoint to send the device back.
         - Afterwards `GET /returns/{return_id}` shows `resolution: returned_to_customer` and the order in
           `created_order`. The order is attributed to your store's API integration and sends the same
           order webhooks as an order you created through the API; their `created_by_return` carries
@@ -712,8 +718,9 @@ paths:
       summary: Record your inspection of an exchange
       description: |
         For stores where your system decides each exchange, record the result of inspecting the device
-        that came back, before you accept the exchange (`POST /returns/{return_id}/create-exchange-order`)
-        or reject it (`POST /returns/{return_id}/reject-exchange`). Cubbo stores the result and shows
+        that came back, before you accept the exchange (`POST /returns/{return_id}/create-exchange-order`),
+        reject it (`POST /returns/{return_id}/reject-exchange`) or, when the result is `rejected`, send the
+        same device back (`POST /returns/{return_id}/return-to-customer`). Cubbo stores the result and shows
         it in `GET /returns/{return_id}`, where the return moves from `resolution_detail:
         awaiting_inspection_result` to `awaiting_decision`.
 
@@ -722,10 +729,11 @@ paths:
         - To correct a result, call again: while the exchange is still open (no replacement order, not
           rejected) the new result replaces the previous one and the call answers `200` instead of `201`.
           Every field is replaced, so send the whole inspection again. Cubbo keeps the replaced results.
-          Once the exchange is accepted or rejected, the call answers 422.
+          Once the exchange is accepted or rejected, or the device is sent back, the call answers 422.
         - `unit_codes` is optional; each code must be one received on this return.
         - A `rejected` result blocks accepting the exchange: `POST /returns/{return_id}/create-exchange-order`
-          then answers 422 `INSPECTION_REJECTED`. Rejecting it is always possible.
+          then answers 422 `INSPECTION_REJECTED`. You can then reject the exchange (refund) or send the
+          customer's own device back (`POST /returns/{return_id}/return-to-customer`).
         - Your API credentials need the permission to resolve returns.
       security:
         - bearerAuth: []
@@ -1447,7 +1455,8 @@ components:
         - `awaiting_cubbo_inspection`: the goods are at the warehouse, held for Cubbo's own check-in
           inspection (return status `AWAITING_INSPECTION`). Your inspection cannot be recorded yet.
         - `awaiting_inspection_result`: received; your inspection result is not recorded yet.
-        - `awaiting_decision`: your inspection is recorded; accept or reject the exchange.
+        - `awaiting_decision`: your inspection is recorded; accept the exchange, reject it or, after a
+          `rejected` result, send the device back to the customer.
 
         Three things are called "inspection" on a return. `awaiting_cubbo_inspection` and the
         `AWAITING_INSPECTION` status are Cubbo's check-in inspection, also announced by the
@@ -1517,7 +1526,7 @@ components:
 
     ReturnReplacementOrder:
       type: [object, 'null']
-      description: The replacement order of an exchange. Null when there is none. Check `status`, since a replacement can still be cancelled or held.
+      description: The replacement order of an exchange or, when `resolution` is `returned_to_customer`, the order that sends the customer's own device back. Null when there is none. Check `status`, since the order can still be cancelled or held.
       required: [id, order_number, status]
       properties:
         id:
