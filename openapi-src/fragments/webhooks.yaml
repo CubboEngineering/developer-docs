@@ -556,10 +556,10 @@ webhooks:
         **Remessa NF-e rejected by SEFAZ.** The replenishment is canceled within seconds of its creation and
         cannot be reopened. `invoice_error.next_step` says who acts:
 
-        - `FIX_FISCAL_DATA_AND_CREATE_NEW_RECEIPT`: SEFAZ rejected product data you send (NCM, GTIN/EAN,
-          CEST). Fix the product and create a new replenishment.
+        - `FIX_FISCAL_DATA_AND_CREATE_NEW_RECEIPT`: SEFAZ says a product's NCM or GTIN/EAN does not
+          exist or is invalid. Fix the product and create a new replenishment.
         - `CONTACT_SUPPORT`: any other rejection. The cause is in the store's fiscal registration or in
-          Cubbo's invoicing, and creating a new replenishment before it is fixed can be rejected again or,
+          Cubbo's invoicing and tax rules, and creating a new replenishment before it is fixed can be rejected again or,
           after a duplicate, issue a second remessa. Contact Cubbo support with the `replenishment_id`.
 
         These rejections depend on the store's production registration at SEFAZ, so homologation and test
@@ -1814,8 +1814,8 @@ components:
               type: string
               enum: [FIX_FISCAL_DATA_AND_CREATE_NEW_RECEIPT, CONTACT_SUPPORT]
               description: >-
-                `FIX_FISCAL_DATA_AND_CREATE_NEW_RECEIPT` when SEFAZ rejected product data you send (NCM,
-                GTIN/EAN, CEST); `CONTACT_SUPPORT` for any other rejection.
+                `FIX_FISCAL_DATA_AND_CREATE_NEW_RECEIPT` when SEFAZ says a product's NCM or GTIN/EAN does
+                not exist or is invalid; `CONTACT_SUPPORT` for any other rejection.
 
     ReplenishmentCreatedEvent:
       description: Payload of the `replenishmentCreated` event.
