@@ -9815,6 +9815,60 @@ components:
                 - IN_PUTAWAY
                 - COMPLETED
                 - CANCELED
+            cancellation:
+              $ref: "#/components/schemas/ReplenishmentCancellation"
+    ReplenishmentCancellation:
+      description: >-
+        Why the replenishment was canceled. Sent only when `status` is `CANCELED`; both keys are always
+        present.
+      type: object
+      required:
+        - reason
+        - invoice_error
+      properties:
+        reason:
+          type: string
+          enum:
+            - INVOICE_REJECTED
+            - OTHER
+          description: >-
+            `INVOICE_REJECTED` when SEFAZ rejected the remessa NF-e issued at creation; `OTHER` for any other
+            cancel.
+        invoice_error:
+          description: SEFAZ's rejection. `null` unless `reason` is `INVOICE_REJECTED`.
+          nullable: true
+          type: object
+          required:
+            - invoice_purpose
+            - provider_status
+            - message
+            - rejected_at
+            - next_step
+          properties:
+            invoice_purpose:
+              type: string
+              enum:
+                - REPLENISHMENT_INVOICE
+            provider_status:
+              type: string
+              nullable: true
+              description: Status returned by the invoicing provider, e.g. `reprovado`.
+              example: reprovado
+            message:
+              type: string
+              description: SEFAZ's rejection message, verbatim.
+              example: "Rejeição: NF-e já está inutilizada na Base de Dados da SEFAZ."
+            rejected_at:
+              type: string
+              format: date-time
+            next_step:
+              type: string
+              enum:
+                - FIX_FISCAL_DATA_AND_CREATE_NEW_RECEIPT
+                - CONTACT_SUPPORT
+              description: >-
+                `FIX_FISCAL_DATA_AND_CREATE_NEW_RECEIPT` when SEFAZ says a product's NCM or GTIN/EAN does not
+                exist or is invalid; `CONTACT_SUPPORT` for any other rejection.
     ReplenishmentCreatedEvent:
       description: Payload of the `replenishmentCreated` event.
       allOf:
@@ -20148,11 +20202,15 @@ webhooks:
         - Replenishment webhooks
       summary: Replenishment status changed
       operationId: webhookReplenishmentStatus
-      description: |
+      description: >
         Cubbo sends this event to your replenishment webhook URL when a replenishment transitions to
+
         `PROCESSING` (merchandise received and being counted), `IN_PUTAWAY` (units being stored),
+
         `COMPLETED` (receipt closed) or `CANCELED`. Other statuses (`RECEIVED` at dock arrival, the
+
         pre-arrival statuses) do not produce this event.
+
 
         - `products` carries, per product, the expected quantity, the quantity received so far and how
           many of the received units arrived damaged; `supplier_invoices` carries the supplier invoice
@@ -20170,12 +20228,55 @@ webhooks:
           receipt of a return, the units graded as damaged when the return is received are counted, and
           they stay counted if they are later moved out of the store.
         - `sell_ahead` is `true` for presale replenishments whose stock could be sold before arrival.
+
+        - `cancellation` is sent only when `status` is `CANCELED`, always with both keys. `reason` is
+          `INVOICE_REJECTED` when SEFAZ rejected the remessa NF-e (`REPLENISHMENT_INVOICE`) that Cubbo
+          issues when the replenishment is created, and `OTHER` for any other cancel. `invoice_error` holds
+          SEFAZ's message for `INVOICE_REJECTED` and is `null` otherwise.
         - `is_return` is `true` when the receipt is the reception of returned merchandise (a customer
           return, a package returned by the carrier, an unidentified return or a bulk return), and `false`
           for any other receipt (a supplier receipt, a transfer). It is present on every event, `CANCELED`
           included. A return receipt has no supplier invoice, so its `supplier_invoices` is `[]`.
         - `sequence` is the timestamp of the transition in epoch milliseconds; retries keep it.
-        - `X-Cubbo-Idempotency-Key` is deterministic (`replenishment:<id>:<status>:<integration>`).
+
+        - `X-Cubbo-Idempotency-Key` is deterministic (`replenishment:<id>:<status>:<integration>`). On
+          `CANCELED` it also carries the transition's `sequence`
+          (`replenishment:<id>:CANCELED:<sequence>:<integration>`), so a replenishment canceled again
+          after a reopen is not deduplicated into its first cancel. Retries keep the key.
+
+        **Remessa NF-e rejected by SEFAZ.** The replenishment is canceled within seconds of its creation; do
+
+        not wait for it to continue. `invoice_error.next_step` says who acts:
+
+
+        - `FIX_FISCAL_DATA_AND_CREATE_NEW_RECEIPT`: SEFAZ says a product's NCM or GTIN/EAN does not
+          exist or is invalid. Fix the product and create a new replenishment.
+        - `CONTACT_SUPPORT`: any other rejection. The cause is in the store's fiscal registration or in
+          Cubbo's invoicing and tax rules. Creating a new replenishment before it is fixed can be rejected
+          again or, after a duplicate, issue a second remessa. Contact Cubbo support with the
+          `replenishment_id`.
+
+        These rejections depend on the store's production registration at SEFAZ, so homologation and test
+
+        invoices do not reproduce them. Common messages, all `CONTACT_SUPPORT`:
+
+
+        | SEFAZ message (excerpt) | Cause |
+
+        |---|---|
+
+        | `NF-e já está inutilizada` | The series and number were voided by the store's previous system. |
+
+        | `Duplicidade de NF-e` | The series and number were already used by another NF-e, for example one
+        issued by the store's previous system. |
+
+        | `IE do emitente inválida` | The store's state registration (IE) is wrong or not active at SEFAZ. |
+
+        | `Código Regime Tributário do emitente diverge` | The store's tax regime (CRT) differs from SEFAZ's
+        registry. |
+
+        | `CNPJ do responsável técnico diverge` | The store did not authorize the invoicing software provider
+        at its state's SEFAZ (required in PR). |
       parameters:
         - $ref: "#/components/parameters/WebhookEventHeader"
         - $ref: "#/components/parameters/WebhookMessageIdHeader"
@@ -20223,7 +20324,30 @@ webhooks:
                   sell_ahead: false
                   is_return: false
                   appointment_date: null
+                  cancellation:
+                    reason: OTHER
+                    invoice_error: null
                   sequence: 1791500000000
+              invoice_rejected:
+                summary: Receipt canceled because SEFAZ rejected its remessa NF-e
+                value:
+                  event: replenishmentStatus
+                  occurred_at: "2026-12-08T13:16:25-03:00"
+                  store_id: 1234
+                  replenishment_id: 55012
+                  status: CANCELED
+                  sell_ahead: false
+                  is_return: false
+                  appointment_date: null
+                  cancellation:
+                    reason: INVOICE_REJECTED
+                    invoice_error:
+                      invoice_purpose: REPLENISHMENT_INVOICE
+                      provider_status: reprovado
+                      message: "Rejeição: Duplicidade de NF-e com diferença na Chave de Acesso"
+                      rejected_at: "2026-12-08T16:16:25Z"
+                      next_step: CONTACT_SUPPORT
+                  sequence: 1796754985000
       responses:
         2XX:
           description: |
