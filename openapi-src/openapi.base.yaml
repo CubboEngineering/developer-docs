@@ -34,6 +34,8 @@ tags:
     description: Returns and exchanges.
   - name: Stores
     description: Store provisioning and settings.
+  - name: Billing
+    description: Billing statements and what Cubbo charged a store, per concept and per order.
   - name: Shipping methods
     description: Available shipping methods, coverage and quotes.
   - name: Click and collect
