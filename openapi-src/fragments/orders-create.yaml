@@ -431,6 +431,10 @@ paths:
         - Choose the carrier with exactly one of `shipping_method_id` (a Cubbo shipping method) or
           `integration_shipping_method` (the name of a shipping configuration of your integration).
           Sending both, or neither, is refused.
+        - Some shipping methods only generate labels when Cubbo packs the order (currently UPS
+          direct). Resolving to one of them is refused with `CARRIER_UNSUPPORTED` and no order is
+          created; create the order with `POST /orders` instead and Cubbo generates the label at
+          packing.
         - `products` is optional; lines are not picked from Cubbo stock, they only describe the
           content. Each SKU must exist in the store.
         - Every package is matched to the closest Cubbo package size by the larger of its real
@@ -568,6 +572,9 @@ paths:
                   value: {error: "No shipping configuration found with name 'Express' for this integration", code: "MISSING_INTEGRATION_SHIPPING_METHOD", context: null}
                 undeterminableShippingMethod:
                   value: {error: "Unable to determine shipping method for order", code: "UNDETERMINABLE_SHIPPING_METHOD", context: null}
+                carrierUnsupported:
+                  summary: The shipping method only generates its label at packing
+                  value: {error: "Shipping method 77 cannot ship in the same request; create the order and let it ship from packing", code: "CARRIER_UNSUPPORTED", context: null}
                 noCompatiblePackage:
                   value: {error: "No compatible package found for order id 987655. Contact support.", code: "NO_COMPATIBLE_PACKAGE", context: null}
                 shippingCostUnavailable:
@@ -986,7 +993,9 @@ paths:
             Asking for more than it holds answers 422 `INSUFFICIENT_REMOVABLE_STOCK`, naming the
             available quantity per SKU.
           - `REMOVE_LOST_STOCK`: writes off units already recorded as lost. It is applied synchronously
-            and all-or-nothing, and the order comes back already `shipped`.
+            and all-or-nothing, and the order comes back already `shipped`. If the warehouse holds fewer
+            lost units of a SKU than requested, it answers 422 `INSUFFICIENT_LOST_STOCK` and no order is
+            created; the message gives the requested and found quantities.
         - `products` take `sku` and `quantity` (at least 1). Every SKU must exist in the store.
         - Duplicate protection works like `POST /orders`: 422 `ORDER_ALREADY_EXISTS` with the existing
           `order_id` in `context` for an `order_number` already used in the store, and 409
