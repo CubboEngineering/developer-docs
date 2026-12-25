@@ -76,6 +76,14 @@ paths:
           method you sent with the pickup carrier's method. A full shipping address is still required.
         - `is_b2b` only matters for stores enabled for both B2B and D2C ("mixed"); omit it to create a
           consumer (D2C) order. Stores enabled for a single model always get that model.
+        - Dedicated unit (B2B only): send `delivery_mode: dedicated_unit` plus `transport` (`cubbo` or
+          `external`) and omit `shipping_method_id` and `shipping_line_code`; Cubbo uses the warehouse's
+          dedicated-unit shipping method for that transport. With `transport: external` (you or your
+          carrier collect the unit at the warehouse) no delivery address is needed: `shipping.address1`,
+          `city`, `province`, `country` and `zip_code` become optional, and the country defaults to the
+          warehouse's. With `cubbo` the full address is still required. In Chile only `external` is
+          available; an `external` unit there needs its label, so send it in `shipping_documents`
+          (`printing_type: label`) or upload it afterwards. The response returns `is_dedicated_unit: true`.
         - Error bodies on this endpoint carry an `error` message plus a machine-readable `code`
           (empty string or null when the error has no code) and an optional `context` object.
       security:
@@ -204,6 +212,21 @@ paths:
                   products:
                     - sku: "SKU-RED-M"
                       quantity: 1
+              dedicatedUnitCollected:
+                summary: B2B dedicated unit you collect at the warehouse (no delivery address)
+                value:
+                  store_id: 1234
+                  order_number: "B2B-0001"
+                  is_b2b: true
+                  delivery_mode: dedicated_unit
+                  transport: external
+                  shipping:
+                    first_name: "Jaime"
+                    phone: "5555555555"
+                    email: "buyer@example.com"
+                  products:
+                    - sku: "SKU-RED-M"
+                      quantity: 24
       responses:
         '200':
           description: >-
@@ -361,6 +384,20 @@ paths:
                   value: {error: "The dedicated Blue Express return method is not configured.", code: "PICKUP_ON_DELIVERY_RETURN_METHOD_NOT_CONFIGURED", context: null}
                 documentReturnAndPickupExclusive:
                   value: {error: "requires_document_return and requires_pickup_on_delivery cannot be combined on the same order.", code: "DOCUMENT_RETURN_PICKUP_ON_DELIVERY_EXCLUSIVE", context: null}
+                dedicatedUnitOnD2c:
+                  summary: delivery_mode dedicated_unit on an order that resolves to D2C
+                  value: {error: "delivery_mode, transport are only available for B2B orders; this order is D2C", code: "B2B_FIELDS_NOT_ALLOWED_ON_D2C", context: null}
+                dedicatedUnitWithoutTransport:
+                  value: {error: "dedicated_unit needs transport: cubbo or external", code: "INVALID_TRANSPORT", context: null}
+                transportWithoutDedicatedUnit:
+                  value: {error: "transport only applies to delivery_mode dedicated_unit — omit it", code: "INVALID_TRANSPORT", context: null}
+                dedicatedUnitCubboInChile:
+                  value: {error: "in Chile a dedicated unit is collected by the client — use transport: external", code: "INVALID_TRANSPORT", context: null}
+                dedicatedUnitWithShippingMethod:
+                  value: {error: "dedicated_unit derives the shipping method from transport — omit shipping_method_id and shipping_line_code", code: "INVALID_DELIVERY_MODE", context: null}
+                dedicatedUnitMethodNotConfigured:
+                  summary: The store's warehouse has no dedicated-unit method for that transport
+                  value: {error: "this store's warehouse has no external dedicated-unit method configured", code: "SHIPPING_METHOD_NOT_AVAILABLE_FOR_STORE", context: null}
                 channelIntegrationNotFound:
                   summary: Your API credentials are not linked to an API integration on this store
                   value: {error: "Channel integration for openapi not found, contact support.", code: "", context: null}
@@ -1189,6 +1226,23 @@ components:
             it (or send `false`) for a consumer order, send `true` for a B2B order. Stores enabled for
             a single model always get that model regardless of this value.
           example: false
+        delivery_mode:
+          type: string
+          enum: [shipping_labels, dedicated_unit]
+          description: >-
+            How the order leaves the warehouse. Omit it (or send `shipping_labels`) for a regular shipment.
+            `dedicated_unit` sends a B2B order as a dedicated unit: it requires `transport`, it is refused
+            on a consumer (D2C) order with `B2B_FIELDS_NOT_ALLOWED_ON_D2C`, and it cannot be combined with
+            `shipping_method_id` or `shipping_line_code`. Case-insensitive.
+          example: dedicated_unit
+        transport:
+          type: string
+          enum: [cubbo, external]
+          description: >-
+            Who moves a dedicated unit. Only with `delivery_mode: dedicated_unit`. `cubbo`: Cubbo delivers
+            it to the shipping address. `external`: you or your carrier collect it at the warehouse, so no
+            delivery address is needed. In Chile only `external` is available. Case-insensitive.
+          example: external
         has_carrier_insurance:
           type: boolean
           description: >-
@@ -1246,8 +1300,12 @@ components:
 
     OrderShippingAddress:
       type: object
-      description: Recipient and delivery address.
-      required: [first_name, phone, email, address1, country, city, province]
+      description: >-
+        Recipient and delivery address. `address1`, `country`, `city` and `province` are required on
+        every order except a dedicated unit the client collects (`delivery_mode: dedicated_unit` with
+        `transport: external`), which has no delivery address; a request that needs them and omits them
+        is refused with 422.
+      required: [first_name, phone, email]
       properties:
         first_name:
           type: string
@@ -1268,7 +1326,8 @@ components:
           example: "buyer@example.com"
         address1:
           type: string
-          description: Street and number.
+          description: >-
+            Street and number. Required unless the order is a dedicated unit with `transport: external`.
           example: "Av. Reforma 123"
         address2:
           type: string
@@ -1288,21 +1347,27 @@ components:
           example: "4B"
         country:
           type: string
-          description: Country as an ISO 3166-1 alpha-2 code (a full country name is also recognised).
+          description: >-
+            Country as an ISO 3166-1 alpha-2 code (a full country name is also recognised). Required
+            unless the order is a dedicated unit with `transport: external`, where it defaults to the
+            warehouse's country.
           example: "MX"
         city:
           type: string
-          description: City.
+          description: >-
+            City. Required unless the order is a dedicated unit with `transport: external`.
           example: "Ciudad de México"
         province:
           type: string
-          description: State or province.
+          description: >-
+            State or province. Required unless the order is a dedicated unit with `transport: external`.
           example: "CDMX"
         zip_code:
           type: string
           description: >-
-            Postal code. Required when the warehouse is in Mexico (`MISSING_ZIP_CODE` otherwise);
-            optional for Chile and Colombia. Used for carrier coverage.
+            Postal code. Required when the warehouse is in Mexico (`MISSING_ZIP_CODE` otherwise), except
+            for a dedicated unit with `transport: external`; optional for Chile and Colombia. Used for
+            carrier coverage.
           example: "06600"
         city_code:
           type: string
