@@ -9538,7 +9538,10 @@ components:
           type:
             - string
             - "null"
-          description: Reason of the incident. Set only when `status` is `shipment_with_incident`.
+          description: >-
+            Reason of the incident. Set only when `status` is `shipment_with_incident`. `in_return` means the
+            carrier is bringing the package back; `shipment_returned` is sent once it hands it over. Currently
+            sent for iMile.
           enum:
             - second_try
             - third_try
@@ -9555,6 +9558,7 @@ components:
             - loading_error
             - pickup_expired
             - delivery_failed
+            - in_return
             - null
           example: null
         label_tracking_event_id:
