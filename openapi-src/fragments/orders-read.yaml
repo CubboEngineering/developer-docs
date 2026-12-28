@@ -143,7 +143,7 @@ paths:
                       `billing`, `delivery_tracking`, `return_shipping_labels`, `estimated_time_arrival`, `delivered_at`,
                       `updated_at`, `is_click_and_collect`, `click_and_collect_metadata`, `latest_estimated_time_arrival_range`,
                       `channel_shipping_line_code`, `warehouse_timezone`, `is_first_time_buyer`, `is_subscription_renewal`,
-                      `is_multi_package`, `is_b2b`, plus the associations `shipping_method`
+                      `is_multi_package`, `is_b2b`, `is_dedicated_unit`, plus the associations `shipping_method`
                       (`id`, `carrier_name`, `shipping_name`, `is_cod`), `order_lines` (`id`, `name`, `sku`, `quantity`,
                       `generated`, `price_per_item`, `product`, `stock_units`), `invoices`, `store` (`id`, `name`),
                       `channel_integration` (`id`, `channel_type_name`), `return`, `created_by_return` and, when
@@ -309,7 +309,7 @@ paths:
           `estimated_time_arrival`, `delivered_at`, `updated_at`, `is_click_and_collect`,
           `click_and_collect_metadata`, `channel_shipping_line_code`, `warehouse_timezone`, `shipping_method`,
           `is_multi_package`, `delivery_tracking`, `is_first_time_buyer`, `is_subscription_renewal`,
-          `removal_destination`, `is_b2b`.
+          `removal_destination`, `is_b2b`, `is_dedicated_unit`.
         - `shipping_method` is the only association available; when requested it is returned with every
           `OrderShippingMethod` field.
         - Filters: `status` (exact values, no `processing` expansion), `order_type`, `shipping_email`
@@ -371,6 +371,7 @@ paths:
                 - is_first_time_buyer
                 - is_subscription_renewal
                 - is_b2b
+                - is_dedicated_unit
           description: Fields to include in each order. Unknown values are ignored; omit to receive all allowed fields.
           example: [id, order_number, status, shipping_status, delivery_tracking]
         - name: status
@@ -1405,6 +1406,7 @@ components:
         is_pick_and_ship: {type: boolean, description: "Whether the order is a pick-and-ship order (you pick it up at the warehouse).", example: false}
         pick_n_ship_status: {type: [string, 'null'], description: "Pick-and-ship status.", enum: [awaiting_pick_up, picked_up, in_warehouse, null], example: null}
         is_b2b: {type: boolean, description: "Whether the order is a B2B order.", example: false}
+        is_dedicated_unit: {type: boolean, description: "Whether the order leaves the warehouse as a B2B dedicated unit (`delivery_mode: dedicated_unit` on `POST /orders`).", example: false}
         removal_destination: {type: [string, 'null'], enum: [RETURN_TO_BRAND, DISPOSAL, null], description: "Where the goods of a `REMOVE_EXPIRED_STOCK` order go. `null` on every other order and on expired removals created before the field existed.", example: null}
         is_first_time_buyer: {type: boolean, description: "Whether this is the buyer's first order in the store.", example: true}
         is_subscription_renewal: {type: boolean, description: "Whether the order is a subscription renewal.", example: false}
