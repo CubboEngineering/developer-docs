@@ -228,8 +228,8 @@ webhooks:
           identifies the one that changed.
         - `updated_at` is the timestamp of the carrier event, not the time of delivery of the webhook.
         - `incident_description` is set only when `status` is `shipment_with_incident`.
-        - `estimated_time_arrival` is `null` when the shipment was returned or the package was reported
-          stolen or lost.
+        - `estimated_time_arrival` is `null` when the shipment was returned, when the carrier is bringing the
+          package back (`in_return`), or when the package was reported stolen or lost.
         - `label_tracking_event_id` identifies the exact tracking event; combined with the
           `X-Cubbo-Idempotency-Key` header it lets you deduplicate retries while still receiving one event
           per package.
@@ -1482,7 +1482,7 @@ components:
         estimated_time_arrival:
           type: [string, 'null']
           format: date-time
-          description: Estimated delivery date and time. `null` when the shipment was returned or reported stolen or lost.
+          description: Estimated delivery date and time. `null` when the shipment was returned, is on its way back (`in_return`), or was reported stolen or lost.
           example: "2026-10-14T23:59:59Z"
         incident_description:
           type: [string, 'null']
